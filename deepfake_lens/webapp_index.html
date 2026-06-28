@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en" data-default-language="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="deepfake-lens-token" content="__DEEPFAKE_LENS_TOKEN__">
+  <title>Deepfake Lens Local</title>
+  <style>
+__DEEPFAKE_LENS_STYLE__
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header class="top">
+      <div>
+        <p class="eyebrow" data-i18n="app.eyebrow">local evidence-bound pilot</p>
+        <h1 data-i18n="app.title">Deepfake Lens Local</h1>
+        <p class="subtitle" data-i18n="app.subtitle">Review evidence to decide whether media is a deepfake candidate, not a confirmed verdict.</p>
+      </div>
+      <div class="top-actions">
+        <div class="language-switch" aria-label="Interface language" data-i18n-aria-label="language.aria">
+          <button class="language-option" type="button" data-lang-option="en" aria-pressed="true">EN</button>
+          <button class="language-option" type="button" data-lang-option="ko" aria-pressed="false">한국어</button>
+        </div>
+        <div class="status-stack" aria-label="session status" data-i18n-aria-label="session.aria">
+          <span class="status-chip local" data-status-token="local-first">local-first</span>
+          <span class="status-chip required" data-status-token="verification required">verification required</span>
+          <span class="status" id="job" data-status-token="idle">idle</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="workbench" aria-label="Deepfake candidate evidence review" data-i18n-aria-label="workbench.aria">
+      <div class="workbench-head">
+        <div>
+          <h2 data-i18n="workbench.title">Deepfake candidate review</h2>
+          <p class="muted" data-i18n="workbench.copy">Start with the media, the suspiciousness score, and why it was flagged. Detector output is a candidate signal that requires expert review.</p>
+        </div>
+        <div class="status-strip" aria-label="claim boundaries" data-i18n-aria-label="claimBoundaries.aria">
+          <span class="status-chip local" data-status-token="local-first">local-first</span>
+          <span class="status-chip required" data-status-token="candidate-unvalidated">candidate-unvalidated</span>
+          <span class="status-chip required" data-status-token="verification required">verification required</span>
+          <span class="status-chip review" data-status-token="analysis pending">analysis pending</span>
+        </div>
+      </div>
+
+      <div class="operator-question-strip" aria-label="operator evidence flow" data-i18n-aria-label="operatorFlow.aria">
+        <div class="operator-flow-items">
+          <div class="operator-flow-item">
+            <span data-i18n="source.title">Evidence source</span>
+            <strong data-status-token="local-first">local-first</strong>
+          </div>
+          <div class="operator-flow-item">
+            <span data-i18n="candidates.title">Media / video candidates</span>
+            <strong data-status-token="candidate-unvalidated">candidate-unvalidated</strong>
+          </div>
+          <div class="operator-flow-item">
+            <span data-i18n="operatorFlow.signals">Candidate / suspicion signals</span>
+            <strong data-status-token="detector output requires review">detector output requires review</strong>
+          </div>
+          <div class="operator-flow-item">
+            <span data-i18n="analysis.title">Analysis status</span>
+            <strong data-status-token="analysis pending">analysis pending</strong>
+          </div>
+          <div class="operator-flow-item">
+            <span data-i18n="verification.title">Verification status</span>
+            <strong data-status-token="verification required">verification required</strong>
+          </div>
+          <div class="operator-flow-item">
+            <span data-i18n="operatorFlow.exportDraft">Export draft</span>
+            <strong data-status-token="export draft">export draft</strong>
+          </div>
+          <div class="operator-flow-item">
+            <span data-i18n="operatorFlow.reportReview">Report review state</span>
+            <strong data-status-token="report not court-ready until reviewed">report not court-ready until reviewed</strong>
+          </div>
+        </div>
+        <button class="primary-action operator-flow-action" form="scan-form" type="submit" data-i18n="action.scanReview">Scan / review evidence</button>
+      </div>
+
+      <div class="workbench-grid">
+        <section class="workbench-panel decision-panel" aria-labelledby="decision-title" aria-label="deepfake candidate decision evidence" data-i18n-aria-label="decision.aria">
+          <div class="panel-title-row">
+            <h3 id="decision-title" data-i18n="decision.title">Deepfake candidate review</h3>
+            <span class="status-chip review" id="decision-state" data-status-token="analysis pending">analysis pending</span>
+          </div>
+          <p class="panel-copy" data-i18n="decision.copy">Question: is this media a deepfake candidate? Review the score, why flagged, source context, and missing checks before deciding.</p>
+          <div class="decision-answer">
+            <span data-i18n="decision.question">Question: is this media a deepfake candidate?</span>
+            <strong id="decision-count" data-i18n="decision.emptyCount">No media reviewed yet</strong>
+          </div>
+          <p class="decision-reason" id="decision-reason" data-i18n="decision.reasonEmpty">No candidate selected or analyzed yet. Operator decision still required.</p>
+          <ul class="status-list">
+            <li><span class="status-chip review" data-status-token="detector output requires review">detector output requires review</span><span data-i18n="decision.signalCopy">Scores and visual cues are analysis output, not a final authenticity statement.</span></li>
+            <li><span class="status-chip required" data-status-token="candidate-unvalidated">candidate-unvalidated</span><span data-i18n="decision.unvalidatedCopy">Treat every row as unvalidated until the source file, hash, and context are checked.</span></li>
+          </ul>
+        </section>
+
+        <section class="workbench-panel queue-panel" aria-labelledby="media-candidates-title">
+          <div class="panel-title-row">
+            <h3 id="media-candidates-title" data-i18n="candidates.title">Media / video candidates</h3>
+            <span class="status-chip required" id="candidate-state" data-status-token="candidate-unvalidated">candidate-unvalidated</span>
+          </div>
+          <div class="queue-metrics">
+            <div><strong id="candidate-count">0</strong><span data-i18n="candidates.files">candidate files</span></div>
+            <div><strong>image/video/audio/text</strong><span data-i18n="candidates.lanes">local media lanes</span></div>
+          </div>
+          <label class="field"><span data-i18n="field.riskFilter">Risk filter</span><select id="risk-filter"><option value="" data-risk-option="all" data-i18n="risk.all">all risks</option><option value="높음" data-risk-option="high">high</option><option value="주의" data-risk-option="medium">medium</option><option value="판단 어려움" data-risk-option="unknown">unknown</option><option value="낮음" data-risk-option="low">low</option></select></label>
+          <ul class="status-list">
+            <li><span class="status-chip required" data-status-token="candidate-unvalidated">candidate-unvalidated</span><span data-i18n="candidates.unvalidatedCopy">Use the table's why flagged column to inspect the strongest candidate signal.</span></li>
+            <li><span class="status-chip review" data-status-token="hash/check pending">hash/check pending</span><span data-i18n="candidates.hashCopy">Hash checks and provenance remain pending until scan artifacts are saved and reviewed.</span></li>
+          </ul>
+        </section>
+
+        <section class="workbench-panel source-panel" aria-labelledby="evidence-source-title">
+          <div class="panel-title-row">
+            <h3 id="evidence-source-title" data-i18n="source.title">Evidence source</h3>
+            <span class="status-chip local" data-status-token="local-first">local-first</span>
+          </div>
+          <p class="panel-copy" data-i18n="source.copy">Select the local evidence folder to inspect. Keep source authorization and provenance separate from the detector output.</p>
+          <form id="scan-form" class="tool-grid compact-form">
+            <label class="field wide"><span data-i18n="field.localFolder">Local folder</span><input name="folder" placeholder="/path/to/folder"></label>
+            <label class="field"><span data-i18n="field.analysisMode">Analysis mode</span><select name="pixel"><option>off</option><option>fast</option><option>deep</option></select></label>
+            <label class="field"><span data-i18n="field.maxFiles">Max files</span><input name="max_files" type="number" min="1" value="500"></label>
+            <details class="advanced wide">
+              <summary data-i18n="field.advancedScan">Advanced local scan controls</summary>
+              <div class="tool-grid advanced-grid">
+                <label class="field"><span data-i18n="field.workers">Workers</span><input name="workers" type="number" min="1" value="1"></label>
+                <label class="field"><span data-i18n="field.checkpoint">Checkpoint</span><input name="checkpoint_every" type="number" min="0" value="0"></label>
+                <label class="check-field"><input name="recursive" value="true" type="checkbox"> <span data-i18n="field.recursive">recursive</span></label>
+                <label class="check-field"><input name="dedupe" value="true" type="checkbox"> <span data-i18n="field.dedupe">dedupe</span></label>
+                <label class="check-field"><input name="heatmaps" value="true" type="checkbox"> <span data-i18n="field.heatmaps">heatmaps</span></label>
+                <label class="check-field"><input name="allow_symlinks" value="true" type="checkbox"> <span data-i18n="field.symlinks">symlinks</span></label>
+                <label class="field"><span data-i18n="field.maxBytes">Max bytes</span><input name="max_file_bytes" type="number" min="1" placeholder="max bytes"></label>
+                <label class="field"><span data-i18n="field.fileTimeout">File timeout</span><input name="per_file_timeout_seconds" type="number" min="0" step="0.1" placeholder="seconds"></label>
+                <label class="field"><span data-i18n="field.audioWindow">Audio window</span><input name="audio_max_analysis_seconds" type="number" min="0.1" step="0.1" placeholder="seconds"></label>
+                <label class="field wide"><span data-i18n="field.pathList">Path list</span><input name="path_list" placeholder="path list"></label>
+                <label class="field wide"><span data-i18n="field.cacheJson">Cache JSON</span><input name="cache" placeholder="cache JSON"></label>
+                <label class="field wide"><span data-i18n="field.progressJsonl">Progress JSONL</span><input name="progress_jsonl" placeholder="progress JSONL"></label>
+                <label class="field wide"><span data-i18n="field.hashDb">Hash DB</span><input name="hash_db" placeholder="hash DB"></label>
+                <label class="field wide"><span data-i18n="field.modelProfile">Model profile</span><input name="model_path" placeholder="model profile"></label>
+                <label class="field wide"><span data-i18n="field.fusionProfile">Fusion profile</span><input name="fusion_profile" placeholder="fusion profile"></label>
+                <label class="field wide"><span data-i18n="field.heatmapDir">Heatmap dir</span><input name="heatmap_dir" placeholder="heatmap dir"></label>
+                <label class="field wide"><span data-i18n="field.saveResultJson">Save result JSON</span><input name="save_path" placeholder="save result JSON"></label>
+              </div>
+            </details>
+            <button class="primary-action" type="submit" data-i18n="action.runScan">Run local scan</button>
+          </form>
+        </section>
+
+        <section class="workbench-panel state-panel" aria-labelledby="analysis-status-title">
+          <div class="panel-title-row">
+            <h3 id="analysis-status-title" data-i18n="analysis.title">Analysis status</h3>
+            <span class="status-chip review" id="analysis-state" data-status-token="analysis pending">analysis pending</span>
+          </div>
+          <p class="panel-copy" data-i18n="analysis.copy">Model, pixel, source, video, and audio lanes are analysis outputs, not final identity or authenticity statements.</p>
+          <ul class="status-list">
+            <li><span class="status-chip review" data-status-token="detector output requires review">detector output requires review</span><span data-i18n="analysis.detectorCopy">Scores are candidate signals for expert interpretation.</span></li>
+            <li><span class="status-chip neutral" data-status-token="claim boundary">claim boundary</span><span data-i18n="analysis.boundaryCopy">Current release decision is pilot; video and audio evidence remain sample-only unless lane gates pass.</span></li>
+          </ul>
+        </section>
+
+        <section class="workbench-panel state-panel" aria-labelledby="verification-status-title">
+          <div class="panel-title-row">
+            <h3 id="verification-status-title" data-i18n="verification.title">Verification status</h3>
+            <span class="status-chip required" id="verification-state" data-status-token="verification required">verification required</span>
+          </div>
+          <p class="panel-copy" data-i18n="verification.copy">Provenance, watermark, source labels, and chain-of-custody checks are separate from detector analysis.</p>
+          <ul class="status-list">
+            <li><span class="status-chip review" data-status-token="hash/check pending">hash/check pending</span><span data-i18n="verification.hashCopy">Save scan JSON or case report before relying on artifact hashes.</span></li>
+            <li><span class="status-chip required" data-status-token="verification required">verification required</span><span data-i18n="verification.requiredCopy">Missing provenance is neutral and does not prove camera origin.</span></li>
+          </ul>
+        </section>
+
+        <section class="workbench-panel artifact-panel" aria-labelledby="export-title">
+          <div class="panel-title-row">
+            <h3 id="export-title" data-i18n="export.title">Export</h3>
+            <span class="status-chip review" id="export-state" data-status-token="export draft">export draft</span>
+          </div>
+          <p class="panel-copy" data-i18n="export.copy">Exported JSON is a draft evidence artifact for local review. Keep source media controlled unless authorization allows packaging.</p>
+          <button id="download-button" class="secondary" type="button" data-i18n="action.download">Download Result</button>
+        </section>
+
+        <section class="workbench-panel artifact-panel" aria-labelledby="report-title">
+          <div class="panel-title-row">
+            <h3 id="report-title" data-i18n="report.title">Report</h3>
+            <span class="status-chip required" id="report-state" data-status-token="report not court-ready until reviewed">report not court-ready until reviewed</span>
+          </div>
+          <p class="panel-copy" data-i18n="report.copy">Use the report command for case artifacts, then attach claim-policy output and analyst notes before external review.</p>
+          <code>python -m deepfake_lens report --scan-json artifacts/scan.json --redact-paths</code>
+        </section>
+
+        <section class="workbench-panel guardrail-panel" aria-label="case custody and audit state" data-i18n-aria-label="caseLedger.aria">
+          <div class="panel-title-row">
+            <h3 data-i18n="guardrails.title">Review guardrails</h3>
+            <span class="status-chip required" data-status-token="verification required">verification required</span>
+          </div>
+          <div class="case-ledger compact-ledger">
+            <div class="case-ledger-item">
+              <span class="ledger-label" data-i18n="case.identifier">case identifier</span>
+              <strong class="ledger-value">DL-LOCAL-DRAFT</strong>
+            </div>
+            <div class="case-ledger-item">
+              <span class="ledger-label" data-i18n="case.authorization">evidence source authorization</span>
+              <span class="status-chip required" data-status-token="authorization required">authorization required</span>
+            </div>
+            <div class="case-ledger-item">
+              <span class="ledger-label" data-i18n="case.hash">hash/check status</span>
+              <span class="status-chip review" data-status-token="hash/check pending">hash/check pending</span>
+            </div>
+            <div class="case-ledger-item">
+              <span class="ledger-label" data-i18n="case.custodyAudit">custody/audit notes</span>
+              <span class="status-chip review" data-status-token="custody/audit notes pending">custody/audit notes pending</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <nav class="tabs" aria-label="views">
+      <button class="tab" type="button" data-tab="review-panel" aria-selected="true" data-i18n="tab.review">Result review</button>
+      <button class="tab" type="button" data-tab="ops-panel" aria-selected="false" data-i18n="tab.operations">Operations</button>
+    </nav>
+
+    <section class="panel" id="review-panel">
+      <form id="open-form" class="tool-grid">
+        <label class="field wide"><span data-i18n="field.resultJson">Result JSON</span><input name="path" placeholder="/path/to/result.json"></label>
+        <button type="submit" data-i18n="action.openResult">Open Result</button>
+        <button id="compare-button" class="secondary" type="button" data-i18n="action.compareModels">Compare Models</button>
+      </form>
+    </section>
+
+    <section class="panel" id="ops-panel" hidden>
+      <form id="plan-form" class="tool-grid">
+        <label class="field wide"><span data-i18n="field.folder">Folder</span><input name="folder" placeholder="/path/to/folder"></label>
+        <label class="field wide"><span data-i18n="field.chunkDir">Chunk dir</span><input name="chunk_dir" placeholder="chunk dir"></label>
+        <label class="field wide"><span data-i18n="field.planJson">Plan JSON</span><input name="out" placeholder="plan JSON"></label>
+        <label class="field"><span data-i18n="field.chunkSize">Chunk size</span><input name="chunk_size" type="number" min="1" value="1000"></label>
+        <label class="field"><span data-i18n="field.maxFiles">Max files</span><input name="max_files" type="number" min="1" value="5000"></label>
+        <label class="field"><span data-i18n="field.workers">Workers</span><input name="workers" type="number" min="1" value="1"></label>
+        <label class="field"><span data-i18n="field.checkpoint">Checkpoint</span><input name="checkpoint_every" type="number" min="0" value="25"></label>
+        <label class="field"><span data-i18n="field.maxBytes">Max bytes</span><input name="max_file_bytes" type="number" min="1" placeholder="max bytes"></label>
+        <label class="field"><span data-i18n="field.fileTimeout">File timeout</span><input name="per_file_timeout_seconds" type="number" min="0" step="0.1" placeholder="seconds"></label>
+        <label class="field"><span data-i18n="field.audioWindow">Audio window</span><input name="audio_max_analysis_seconds" type="number" min="0.1" step="0.1" placeholder="seconds"></label>
+        <label class="field"><span data-i18n="field.pixel">Pixel</span><select name="pixel"><option>off</option><option>fast</option><option>deep</option></select></label>
+        <label class="check-field"><input name="recursive" value="true" type="checkbox"> <span data-i18n="field.recursive">recursive</span></label>
+        <button class="warn" type="submit" data-i18n="action.planChunks">Plan Chunks</button>
+      </form>
+      <form id="status-form" class="tool-grid">
+        <label class="field wide"><span data-i18n="field.progressJsonl">Progress JSONL</span><input name="progress_jsonl" placeholder="progress JSONL"></label>
+        <label class="field wide"><span data-i18n="field.cacheJson">Cache JSON</span><input name="cache" placeholder="cache JSON"></label>
+        <label class="field wide"><span data-i18n="field.scanJson">Scan JSON</span><input name="scan_json" placeholder="scan JSON"></label>
+        <button class="secondary" type="submit" data-i18n="action.status">Status</button>
+      </form>
+      <form id="merge-form" class="tool-grid">
+        <label class="field wide"><span data-i18n="field.reports">Reports</span><input name="reports" placeholder="report JSON paths, comma separated"></label>
+        <label class="field wide"><span data-i18n="field.mergedJson">Merged JSON</span><input name="out" placeholder="merged JSON"></label>
+        <button class="secondary" type="submit" data-i18n="action.merge">Merge</button>
+      </form>
+      <form id="temporal-form" class="tool-grid">
+        <label class="field wide"><span data-i18n="field.frameScanJson">Frame scan JSON</span><input name="path" placeholder="frame scan JSON"></label>
+        <label class="field wide"><span data-i18n="field.temporalJson">Temporal JSON</span><input name="out" placeholder="temporal JSON"></label>
+        <label class="field"><span data-i18n="field.threshold">Threshold</span><input name="threshold" type="number" min="1" value="67"></label>
+        <button class="secondary" type="submit" data-i18n="action.temporal">Temporal</button>
+      </form>
+    </section>
+
+    <div id="summary" class="summary-grid"></div>
+    <div id="claim-honesty" class="claim-honesty muted"></div>
+    <div id="claim-consistency" class="claim-consistency muted"></div>
+    <pre id="output">{}</pre>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th data-i18n="table.risk">risk</th><th data-i18n="table.score">score</th><th data-i18n="table.class">class</th><th data-i18n="table.why">why flagged</th><th data-i18n="table.source">source</th><th data-i18n="table.model">model</th><th data-i18n="table.pixel">pixel</th><th data-i18n="table.file">file</th><th data-i18n="table.heatmap">heatmap</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </main>
+  <script>
+__DEEPFAKE_LENS_APP__
+  </script>
+</body>
+</html>
