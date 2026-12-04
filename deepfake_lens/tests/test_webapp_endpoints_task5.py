@@ -17,6 +17,119 @@ def _fixture_root() -> Path:
 
 
 class WebappEndpointTask5Tests(unittest.TestCase):
+    def test_post_scan_rejects_outside_path_list_entry_with_structured_error(self) -> None:
+        fixture_root = _fixture_root()
+        with TemporaryDirectory(dir=Path(__file__).resolve().parents[2] / "artifacts") as tmp:
+            work = Path(tmp)
+            scan_root = work / "scan-root"
+            scan_root.mkdir()
+            outside = work / "outside.txt"
+            outside.write_text("outside file contents must not leak", encoding="utf-8")
+            manifest = scan_root / "outside.paths"
+            manifest.write_text(f"{outside}\n", encoding="utf-8")
+            save_path = work / "scan.json"
+            progress_path = work / "progress.jsonl"
+            cache_path = work / "cache.json"
+            hash_db_path = work / "hash-db.json"
+
+            with running_server(fixture_root) as base_url:
+                token = schema_token(base_url)
+                payload = post_json(
+                    base_url,
+                    "/api/scan",
+                    {
+                        "folder": str(scan_root),
+                        "path_list": str(manifest),
+                        "save_path": str(save_path),
+                        "progress_jsonl": str(progress_path),
+                        "cache": str(cache_path),
+                        "hash_db": str(hash_db_path),
+                    },
+                    token=token,
+                )
+
+            payload_text = json.dumps(payload, ensure_ascii=False)
+            self.assertEqual(payload["error"], "path_not_allowed")
+            self.assertEqual(payload["field"], "path_list")
+            self.assertEqual(payload["reason"], "entry_outside_scan_root")
+            self.assertIn("message", payload)
+            self.assertNotIn(str(outside), payload_text)
+            self.assertNotIn(str(scan_root), payload_text)
+            self.assertNotIn("outside file contents must not leak", payload_text)
+            self.assertNotIn("summary", payload)
+            self.assertNotIn("items", payload)
+            self.assertFalse(save_path.exists())
+            self.assertFalse(progress_path.exists())
+            self.assertFalse(cache_path.exists())
+            self.assertFalse(hash_db_path.exists())
+
+    def test_post_scan_rejects_malformed_path_list_with_structured_error(self) -> None:
+        fixture_root = _fixture_root()
+        with TemporaryDirectory(dir=Path(__file__).resolve().parents[2] / "artifacts") as tmp:
+            work = Path(tmp)
+            scan_root = work / "scan-root"
+            scan_root.mkdir()
+            manifest = scan_root / "malformed.paths"
+            manifest.write_text('{"not_path": "inside.txt"}\n', encoding="utf-8")
+            save_path = work / "scan.json"
+
+            with running_server(fixture_root) as base_url:
+                token = schema_token(base_url)
+                payload = post_json(
+                    base_url,
+                    "/api/scan",
+                    {
+                        "folder": str(scan_root),
+                        "path_list": str(manifest),
+                        "save_path": str(save_path),
+                    },
+                    token=token,
+                )
+
+            payload_text = json.dumps(payload, ensure_ascii=False)
+            self.assertEqual(payload["error"], "invalid_path_list")
+            self.assertEqual(payload["field"], "path_list")
+            self.assertEqual(payload["reason"], "malformed_entry")
+            self.assertIn("message", payload)
+            self.assertNotIn(str(manifest), payload_text)
+            self.assertFalse(save_path.exists())
+
+    def test_post_scan_returns_stable_code_for_unsupported_path(self) -> None:
+        fixture_root = _fixture_root()
+        with running_server(fixture_root) as base_url:
+            token = schema_token(base_url)
+            payload = post_json(
+                base_url,
+                "/api/scan",
+                {"folder": str(fixture_root / "missing-folder"), "max_files": 1},
+                token=token,
+            )
+
+        self.assertEqual(payload["error"], "unsupported_path")
+        self.assertEqual(payload["field"], "folder")
+        self.assertIn("message", payload)
+
+    def test_job_status_returns_stable_codes_for_missing_and_unknown_job_ids(self) -> None:
+        with running_server(_fixture_root()) as base_url:
+            token = schema_token(base_url)
+            with urlopen(f"{base_url}/api/job/status", timeout=5) as response:
+                missing_payload = json.loads(response.read().decode("utf-8"))
+            with urlopen(f"{base_url}/api/job/status?id=unknown-http-job", timeout=5) as response:
+                unknown_payload = json.loads(response.read().decode("utf-8"))
+            cancel_payload = post_json(base_url, "/api/job/cancel", {"id": "unknown-cancel-http-job"}, token=token)
+
+        self.assertEqual(missing_payload["error"], "missing_job_id")
+        self.assertEqual(missing_payload["id"], "")
+        self.assertEqual(missing_payload["status"], "failed")
+        self.assertIn("message", missing_payload)
+        self.assertEqual(unknown_payload["error"], "job_not_found")
+        self.assertEqual(unknown_payload["id"], "unknown-http-job")
+        self.assertEqual(unknown_payload["status"], "failed")
+        self.assertIn("message", unknown_payload)
+        self.assertEqual(cancel_payload["error"], "job_not_found")
+        self.assertEqual(cancel_payload["id"], "unknown-cancel-http-job")
+        self.assertEqual(cancel_payload["status"], "failed")
+
     def test_get_scan_with_save_path_is_blocked_and_does_not_write(self) -> None:
         with TemporaryDirectory(dir=Path(__file__).resolve().parents[2] / "artifacts") as tmp:
             save_path = Path(tmp) / "blocked-get.json"
@@ -110,7 +223,9 @@ class WebappEndpointTask5Tests(unittest.TestCase):
             payload = json.loads(raised.exception.read().decode("utf-8"))
 
         self.assertEqual(raised.exception.code, 403)
-        self.assertEqual(payload["error"], "download requires JSON report artifact")
+        self.assertEqual(payload["error"], "unsupported_report_path")
+        self.assertEqual(payload["reason"], "unsupported_extension")
+        self.assertIn("message", payload)
 
     def test_download_rejects_allowed_root_non_report_json_export(self) -> None:
         with TemporaryDirectory(dir=Path(__file__).resolve().parents[2] / "artifacts") as tmp:
@@ -123,7 +238,9 @@ class WebappEndpointTask5Tests(unittest.TestCase):
                 payload = json.loads(raised.exception.read().decode("utf-8"))
 
         self.assertEqual(raised.exception.code, 403)
-        self.assertEqual(payload["error"], "download requires Deepfake Lens report artifact")
+        self.assertEqual(payload["error"], "invalid_report_artifact")
+        self.assertEqual(payload["reason"], "not_deepfake_lens_report")
+        self.assertIn("message", payload)
 
     def test_schema_marks_mutating_routes_as_post(self) -> None:
         with running_server(_fixture_root()) as base_url:
@@ -131,9 +248,40 @@ class WebappEndpointTask5Tests(unittest.TestCase):
                 schema = json.loads(response.read().decode("utf-8"))
         methods = {row["path"]: row["method"] for row in schema["endpoints"]}
 
-        for path in ("/api/scan", "/api/plan", "/api/job/start"):
+        for path in ("/api/scan", "/api/compare", "/api/plan", "/api/job/start"):
             self.assertEqual(methods[path], "POST")
         self.assertEqual(schema["mutating_method"], "POST")
+        self.assertEqual(
+            schema["web_compute_limits"],
+            {
+                "concurrent_operations": 2,
+                "scan_files": 5000,
+                "compare_files": 500,
+                "compare_models": 4,
+                "workers": 8,
+                "file_bytes": 2 * 1024 * 1024 * 1024,
+                "per_file_timeout_seconds": 3600.0,
+                "audio_analysis_seconds": 600.0,
+                "checkpoint_every": 5000,
+                "chunk_size": 5000,
+            },
+        )
+
+    def test_post_plan_missing_chunk_dir_returns_structured_error(self) -> None:
+        fixture_root = _fixture_root()
+        with running_server(fixture_root) as base_url:
+            token = schema_token(base_url)
+            payload = post_json(
+                base_url,
+                "/api/plan",
+                {"folder": str(fixture_root)},
+                token=token,
+            )
+
+        self.assertEqual(payload["error"], "missing_chunk_dir")
+        self.assertEqual(payload["field"], "chunk_dir")
+        self.assertIsInstance(payload.get("message"), str)
+        self.assertTrue(payload["message"])
 
     def test_post_scan_with_token_and_workspace_path_succeeds(self) -> None:
         fixture_root = _fixture_root()

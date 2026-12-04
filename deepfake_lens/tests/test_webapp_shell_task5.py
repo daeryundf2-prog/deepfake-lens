@@ -5,21 +5,10 @@ from pathlib import Path
 from urllib.request import urlopen
 
 from deepfake_lens.cli_parser import build_parser
+from deepfake_lens.claim_status_contract import FORBIDDEN_PUBLIC_SURFACE_CLAIM_PHRASES
 from deepfake_lens.tests.webapp_task_helpers import RunningServer as running_server
-
-
-FORBIDDEN_MARKERS = (
-    "production-ready",
-    "court-certified",
-    "forensically proven",
-    "guaranteed integrity",
-    "automated court-grade verification",
-    "fully verified",
-    "deepfake proven",
-    "fake confirmed",
-    "authentic confirmed",
-    "legally admissible",
-)
+from deepfake_lens.tests.webapp_task5_html_helpers import button_by_text
+from deepfake_lens.tests.webapp_task5_html_helpers import buttons
 
 
 def _fixture_root() -> Path:
@@ -35,7 +24,9 @@ class WebappShellTask5Tests(unittest.TestCase):
         self.assertIn('id="claim-honesty"', html)
         self.assertIn("renderClaimHonesty", html)
 
-    def test_local_web_shell_exposes_forensic_workbench_flow_and_claim_caveats(self) -> None:
+    def test_local_web_shell_exposes_forensic_workbench_flow_and_claim_caveats(
+        self,
+    ) -> None:
         with running_server(_fixture_root()) as base_url:
             with urlopen(base_url, timeout=5) as response:
                 html = response.read().decode("utf-8")
@@ -62,8 +53,62 @@ class WebappShellTask5Tests(unittest.TestCase):
         for marker in required_markers:
             self.assertIn(marker, html)
         lowered_html = html.lower()
-        for marker in FORBIDDEN_MARKERS:
+        for marker in FORBIDDEN_PUBLIC_SURFACE_CLAIM_PHRASES:
             self.assertNotIn(marker, lowered_html)
+
+    def test_local_web_shell_first_viewport_demotes_advanced_controls(self) -> None:
+        with running_server(_fixture_root()) as base_url:
+            with urlopen(base_url, timeout=5) as response:
+                html = response.read().decode("utf-8")
+
+        first_viewport = html.split('<nav class="tabs"', 1)[0]
+        cockpit_markers = (
+            "Evidence source",
+            "Local folder",
+            "Run local scan",
+            "Media / video candidates",
+            "Strongest candidate signal",
+            "why flagged",
+            "Analysis status",
+            "Verification status",
+            "Export",
+            "Report",
+        )
+        self.assertFalse([marker for marker in cockpit_markers if marker not in first_viewport])
+        self.assertNotIn("Advanced local scan controls", first_viewport)
+        cockpit_grid = first_viewport.split('<div class="workbench-grid">', 1)[1]
+        panel_positions = [
+            cockpit_grid.index(marker)
+            for marker in (
+                "Evidence source",
+                "Deepfake candidate review",
+                "Media / video candidates",
+            )
+        ]
+        self.assertEqual(panel_positions, sorted(panel_positions))
+        self.assertGreater(
+            html.index("Advanced local scan controls"),
+            html.index('<nav class="tabs"'),
+        )
+        advanced_controls = html.split("Advanced local scan controls", 1)[1]
+        scan_fields = ("path_list", "cache", "progress_jsonl", "save_path")
+        self.assertFalse(
+            [
+                name
+                for name in scan_fields
+                if f'form="scan-form" name="{name}"' not in advanced_controls
+            ]
+        )
+        parsed_buttons = buttons(html)
+        scan_button = button_by_text(parsed_buttons, "Run local scan")
+        cockpit_button = button_by_text(parsed_buttons, "Scan / review evidence")
+        open_button = button_by_text(parsed_buttons, "Open Result")
+
+        self.assertEqual(scan_button.form_id, "scan-form")
+        self.assertEqual(scan_button.attrs["type"], "submit")
+        self.assertEqual(cockpit_button.attrs["form"], "scan-form")
+        self.assertEqual(cockpit_button.attrs["type"], "submit")
+        self.assertEqual(open_button.form_id, "open-form")
 
     def test_local_web_shell_exposes_korean_workbench_version(self) -> None:
         with running_server(_fixture_root()) as base_url:
@@ -78,8 +123,8 @@ class WebappShellTask5Tests(unittest.TestCase):
             'data-lang-option="en"',
             'data-lang-option="ko"',
             'data-i18n="workbench.title"',
-            "딥페이크 후보 판별 근거",
-            "Deepfake candidate review / 딥페이크 후보 판별",
+            "딥페이크 후보 검토 근거",
+            "Deepfake candidate review / 딥페이크 후보 검토",
             "why flagged / 의심 근거",
             "증거 소스",
             "미디어 / 비디오 후보",
@@ -103,10 +148,13 @@ class WebappShellTask5Tests(unittest.TestCase):
             self.assertIn(marker, initial_dom)
 
         lowered_html = html.lower()
-        for marker in FORBIDDEN_MARKERS:
+        for marker in FORBIDDEN_PUBLIC_SURFACE_CLAIM_PHRASES:
             self.assertNotIn(marker, lowered_html)
 
-        self.assertNotIn("Field evidence review workbench for local media triage and expert review.", initial_dom)
+        self.assertNotIn(
+            "Field evidence review workbench for local media triage and expert review.",
+            initial_dom,
+        )
 
     def test_local_web_shell_localizes_dynamic_claim_panels(self) -> None:
         with running_server(_fixture_root()) as base_url:
@@ -135,20 +183,23 @@ class WebappShellTask5Tests(unittest.TestCase):
 
         self.assertIn('<html lang="en"', html)
         self.assertIn('data-default-language="en"', html)
-        self.assertIn("Review evidence to decide whether media is a deepfake candidate, not a confirmed verdict.", html)
+        self.assertIn(
+            "Review evidence to decide whether media is a deepfake candidate, not a confirmed verdict.",
+            html,
+        )
 
-    def test_web_parser_exposes_local_only_allow_lan_flag(self) -> None:
+    def test_web_parser_has_no_lan_exposure_flag(self) -> None:
         fixture_root = _fixture_root()
         parser_bundle = build_parser()
 
-        default_args = parser_bundle.parser.parse_args(["web", "--folder", str(fixture_root)])
-        lan_args = parser_bundle.parser.parse_args(["web", "--folder", str(fixture_root), "--allow-lan"])
+        default_args = parser_bundle.parser.parse_args(
+            ["web", "--folder", str(fixture_root)]
+        )
 
         self.assertEqual(default_args.command, "web")
         self.assertEqual(default_args.host, "127.0.0.1")
         self.assertEqual(default_args.port, 8765)
-        self.assertFalse(default_args.allow_lan)
-        self.assertTrue(lan_args.allow_lan)
+        self.assertNotIn("--allow-lan", parser_bundle.parser.format_help())
 
 
 if __name__ == "__main__":

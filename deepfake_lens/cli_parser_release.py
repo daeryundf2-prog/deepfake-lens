@@ -47,11 +47,6 @@ def add_release_parsers(
     web_parser.add_argument("--folder", type=Path, help="local media folder to review")
     web_parser.add_argument("--host", default="127.0.0.1", help="loopback host to bind; defaults to 127.0.0.1")
     web_parser.add_argument("--port", type=int, default=8765, help="local port to bind; defaults to 8765")
-    web_parser.add_argument(
-        "--allow-lan",
-        action="store_true",
-        help="allow non-localhost binding after explicit operator approval",
-    )
     return {
         "release": release_parser,
         "readiness": readiness_parser,

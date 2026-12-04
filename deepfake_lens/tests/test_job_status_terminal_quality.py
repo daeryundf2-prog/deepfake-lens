@@ -31,7 +31,11 @@ class JobStatusTerminalQualityTests(unittest.TestCase):
         payload = _job_status_payload(query)
 
         # Then: the response is terminal so pollers can stop.
-        self.assertEqual(payload, {"id": "unknown-job", "status": "failed", "error": "job not found"})
+        self.assertEqual(payload["id"], "unknown-job")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["error"], "job_not_found")
+        self.assertEqual(payload["field"], "id")
+        self.assertIn("message", payload)
 
     def test_status_payload_returns_terminal_failure_when_id_is_missing(self) -> None:
         # Given: a malformed status query without an id.
@@ -41,7 +45,11 @@ class JobStatusTerminalQualityTests(unittest.TestCase):
         payload = _job_status_payload(query)
 
         # Then: the response is terminal and names the input error.
-        self.assertEqual(payload, {"id": "", "status": "failed", "error": "missing job id"})
+        self.assertEqual(payload["id"], "")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["error"], "missing_job_id")
+        self.assertEqual(payload["field"], "id")
+        self.assertIn("message", payload)
 
     def test_cancel_payload_returns_terminal_failure_when_job_is_unknown(self) -> None:
         # Given: no job exists for the cancellation target.
@@ -51,7 +59,11 @@ class JobStatusTerminalQualityTests(unittest.TestCase):
         payload = _cancel_job_payload(query)
 
         # Then: cancellation also uses a terminal error shape.
-        self.assertEqual(payload, {"id": "missing-cancel-job", "status": "failed", "error": "job not found"})
+        self.assertEqual(payload["id"], "missing-cancel-job")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["error"], "job_not_found")
+        self.assertEqual(payload["field"], "id")
+        self.assertIn("message", payload)
 
     def test_status_payload_preserves_complete_and_failed_jobs(self) -> None:
         # Given: terminal jobs already recorded by the worker.
@@ -78,7 +90,11 @@ class JobStatusTerminalQualityTests(unittest.TestCase):
                 payload = json.loads(response.read().decode("utf-8"))
 
         # Then: the HTTP JSON payload is terminal.
-        self.assertEqual(payload, {"id": "unknown-http-job", "status": "failed", "error": "job not found"})
+        self.assertEqual(payload["id"], "unknown-http-job")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["error"], "job_not_found")
+        self.assertEqual(payload["field"], "id")
+        self.assertIn("message", payload)
 
     def test_status_route_returns_terminal_failure_when_id_is_missing(self) -> None:
         # Given: a running local server and a malformed status request.
@@ -88,7 +104,11 @@ class JobStatusTerminalQualityTests(unittest.TestCase):
                 payload = json.loads(response.read().decode("utf-8"))
 
         # Then: the HTTP JSON payload is terminal.
-        self.assertEqual(payload, {"id": "", "status": "failed", "error": "missing job id"})
+        self.assertEqual(payload["id"], "")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["error"], "missing_job_id")
+        self.assertEqual(payload["field"], "id")
+        self.assertIn("message", payload)
 
     def test_cancel_route_returns_terminal_failure_when_job_is_unknown(self) -> None:
         # Given: a running local server with a valid CSRF token but no matching job.
@@ -99,7 +119,11 @@ class JobStatusTerminalQualityTests(unittest.TestCase):
             payload = post_json(base_url, "/api/job/cancel", {"id": "unknown-cancel-http-job"}, token=token)
 
         # Then: the cancellation response is terminal for pollers and callers.
-        self.assertEqual(payload, {"id": "unknown-cancel-http-job", "status": "failed", "error": "job not found"})
+        self.assertEqual(payload["id"], "unknown-cancel-http-job")
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["error"], "job_not_found")
+        self.assertEqual(payload["field"], "id")
+        self.assertIn("message", payload)
 
 
 if __name__ == "__main__":

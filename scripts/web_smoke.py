@@ -16,7 +16,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from deepfake_lens.webapp import build_server
-from deepfake_lens.json_types import object_value
+from deepfake_lens.json_types import JsonObject, object_value
 from scripts.browser_evidence import browser_evidence_status as browser_evidence_status
 from scripts.browser_evidence import browser_width_status as browser_width_status
 
@@ -141,8 +141,12 @@ def job_status_probe(port: int, token: str) -> dict[str, object]:
     status_payload = get_json(port, f"/api/job/status?{urlencode({'id': unknown_id})}")
     cancel_payload = post_json(port, "/api/job/cancel", {"id": unknown_id}, token=token)
     passed = (
-        status_payload == {"id": unknown_id, "status": "failed", "error": "job not found"}
-        and cancel_payload == {"id": unknown_id, "status": "failed", "error": "job not found"}
+        status_payload.get("id") == unknown_id
+        and status_payload.get("status") == "failed"
+        and status_payload.get("error") == "job_not_found"
+        and cancel_payload.get("id") == unknown_id
+        and cancel_payload.get("status") == "failed"
+        and cancel_payload.get("error") == "job_not_found"
     )
     return {"passed": passed, "status": status_payload, "cancel": cancel_payload}
 
@@ -150,7 +154,7 @@ def job_status_probe(port: int, token: str) -> dict[str, object]:
 def missing_job_id_probe(port: int) -> dict[str, object]:
     payload = get_json(port, "/api/job/status")
     return {
-        "passed": payload == {"id": "", "status": "failed", "error": "missing job id"},
+        "passed": payload.get("id") == "" and payload.get("status") == "failed" and payload.get("error") == "missing_job_id",
         "status": payload,
     }
 
@@ -185,11 +189,12 @@ def path_list_rejection_probe(port: int, token: str) -> dict[str, object]:
         )
         side_effect_paths = (save_path, progress_path, cache_path, hash_db_path)
         side_effects_absent = all(not path.exists() for path in side_effect_paths)
-    error = str(payload.get("error", ""))
-    expected_error = "path-list entry escapes scan folder"
+    expected_payload: JsonObject = {"error": "path_not_allowed", "field": "path_list", "reason": "entry_outside_scan_root"}
     return {
-        "passed": expected_error in error and side_effects_absent,
-        "error": expected_error if expected_error in error else error,
+        "passed": all(payload.get(key) == value for key, value in expected_payload.items()) and "message" in payload and side_effects_absent,
+        "error": payload.get("error", ""),
+        "field": payload.get("field", ""),
+        "reason": payload.get("reason", ""),
         "side_effects_absent": side_effects_absent,
     }
 
@@ -202,9 +207,10 @@ def report_spoof_rejection_probe(port: int) -> dict[str, object]:
         spoof_path.write_text(json.dumps({"summary": {"total": 0}, "items": []}) + "\n", encoding="utf-8")
         payload = get_json_error(port, f"/api/download?{urlencode({'path': str(spoof_path)})}")
     return {
-        "passed": payload.get("code") == 403 and payload.get("error") == "download requires Deepfake Lens report artifact",
+        "passed": payload.get("code") == 403 and payload.get("error") == "invalid_report_artifact" and payload.get("reason") == "not_deepfake_lens_report",
         "code": payload.get("code"),
         "error": payload.get("error"),
+        "reason": payload.get("reason"),
     }
 
 
@@ -220,8 +226,8 @@ def get_json_error(port: int, path: str) -> dict[str, object]:
         payload["code"] = 200
         return payload
     except HTTPError as exc:
-        payload = json.loads(exc.read().decode("utf-8"))
-        if not isinstance(payload, dict):
+        payload: JsonObject = object_value(json.loads(exc.read().decode("utf-8")))
+        if not payload:
             payload = {"error": "json error response was not an object"}
         payload["code"] = exc.code
         return payload

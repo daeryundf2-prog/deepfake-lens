@@ -1054,3 +1054,62 @@ def _transform_for_path(path: str) -> str | None:
         if transform in parts:
             return transform
     return None
+
+
+def evaluate_image_detector_l4_gate(
+    evaluation: Mapping[str, object],
+    *,
+    candidate_key: str = "",
+) -> dict[str, object]:
+    from .image_detector_candidate_claims import image_claim_evidence_boundaries
+
+    raw_metrics = evaluation.get("metrics", evaluation)
+    if not isinstance(raw_metrics, Mapping):
+        raw_metrics = evaluation
+    metrics = _numeric_metrics(raw_metrics)
+    auroc = metrics.get("auroc")
+    average_precision = metrics.get("average_precision")
+    false_positive_rate = metrics.get("false_positive_rate")
+    false_negative_rate = metrics.get("false_negative_rate")
+    expected_calibration_error = metrics.get("expected_calibration_error")
+    positive_count = _int_value(evaluation.get("positive_count") or metrics.get("positive_count"), 0)
+    negative_count = _int_value(evaluation.get("negative_count") or metrics.get("negative_count"), 0)
+    if positive_count == 0 or negative_count == 0:
+        confusion = evaluation.get("confusion") or evaluation.get("confusion_matrix")
+        if isinstance(confusion, Mapping):
+            positive_count = _int_value(confusion.get("true_positive"), 0) + _int_value(confusion.get("false_negative"), 0)
+            negative_count = _int_value(confusion.get("true_negative"), 0) + _int_value(confusion.get("false_positive"), 0)
+    boundaries = image_claim_evidence_boundaries(
+        positive_count,
+        negative_count,
+        auroc=auroc,
+        average_precision=average_precision,
+        false_positive_rate=false_positive_rate,
+        false_negative_rate=false_negative_rate,
+        expected_calibration_error=expected_calibration_error,
+    )
+    return {
+        "version": "deepfake-lens-image-l4-gate-v1",
+        "candidate_key": candidate_key,
+        "positive_count": positive_count,
+        "negative_count": negative_count,
+        "auroc": auroc,
+        "average_precision": average_precision,
+        "false_positive_rate": false_positive_rate,
+        "false_negative_rate": false_negative_rate,
+        "expected_calibration_error": expected_calibration_error,
+        "l3_status": boundaries["l3_status"],
+        "l4_status": boundaries["l4_status"],
+        "l3_blockers": boundaries["l3"]["blockers"],
+        "l4_blockers": boundaries["l4"]["blockers"],
+        "claim_level": boundaries["claim_level"],
+        "metric_gates": {
+            "min_auroc_l3": 0.75,
+            "min_auroc_l4": 0.90,
+            "min_average_precision_l3": 0.75,
+            "min_average_precision_l4": 0.90,
+            "max_false_positive_rate_l4": 0.05,
+            "max_false_negative_rate_l4": 0.20,
+            "max_expected_calibration_error_l4": 0.05,
+        },
+    }

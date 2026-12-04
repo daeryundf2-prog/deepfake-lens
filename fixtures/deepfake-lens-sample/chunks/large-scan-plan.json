@@ -1,0 +1,62 @@
+{
+  "version": "large-scan-plan-v1",
+  "folder": "/Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample",
+  "recursive": false,
+  "total_files": 1,
+  "chunk_size": 1000,
+  "chunk_count": 1,
+  "pixel_mode": "off",
+  "workers": 1,
+  "checkpoint_every": 25,
+  "max_file_bytes": null,
+  "per_file_timeout_seconds": 0.0,
+  "audio_max_analysis_seconds": null,
+  "chunks": [
+    {
+      "index": 1,
+      "count": 1,
+      "path_list": "/Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/chunk-0001.paths",
+      "cache_path": "/Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/cache/chunk-0001.cache.json",
+      "progress_jsonl": "/Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/progress/chunk-0001.progress.jsonl",
+      "result_json": "/Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/results/chunk-0001.scan.json",
+      "command": "python -m deepfake_lens scan /Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample --path-list /Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/chunk-0001.paths --cache /Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/cache/chunk-0001.cache.json --checkpoint-every 25 --progress-jsonl /Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/progress/chunk-0001.progress.jsonl --json-out /Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/results/chunk-0001.scan.json --format json --pixel off --workers 1 --per-file-timeout-seconds 0.0"
+    }
+  ],
+  "merge_command": "python -m deepfake_lens scan-merge /Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/results/chunk-0001.scan.json --out /Users/shinyoohag/Documents/deepfake-lens/fixtures/deepfake-lens-sample/chunks/results/merged-scan.json",
+  "safety_policy": {
+    "local_only": true,
+    "explicit_downloads_required": true,
+    "symlink_policy": "skip_unless_explicit",
+    "path_scope": "folder plus workspace-scoped report/cache/progress paths",
+    "user_media_uploads": false
+  },
+  "backpressure": {
+    "chunk_size": 1000,
+    "workers": 1,
+    "checkpoint_every": 25,
+    "bounded_file_discovery": true,
+    "max_files": 5000
+  },
+  "timeout_accounting": {
+    "per_file_timeout_seconds": 0.0,
+    "audio_max_analysis_seconds": null,
+    "reports_timeout_count": true,
+    "reports_skipped_count": true,
+    "status_command": "python -m deepfake_lens scan-status"
+  },
+  "cache_invalidation": {
+    "version": "scan-cache-invalidation-v1",
+    "keys": [
+      "file_sha256",
+      "file_size",
+      "metadata_bytes",
+      "text_bytes",
+      "pixel_mode",
+      "pixel_max_side",
+      "model_profile",
+      "timeout_profile",
+      "heatmap_profile"
+    ],
+    "cache_path_per_chunk": true
+  }
+}

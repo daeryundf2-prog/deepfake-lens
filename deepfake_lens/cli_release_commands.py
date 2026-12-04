@@ -56,6 +56,6 @@ def dispatch_release_commands(args: argparse.Namespace, parsers: Mapping[str, ar
         print(json.dumps({"out": str(args.out), "passed": payload["passed"]}, ensure_ascii=False, indent=2))
         return 0
     if args.command == "web":
-        run_server(args.host, args.port, default_folder=args.folder, allow_lan=args.allow_lan)
+        run_server(args.host, args.port, default_folder=args.folder)
         return 0
     return None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Final
@@ -9,7 +10,7 @@ from .audio import DEFAULT_MAX_ANALYSIS_SECONDS
 from .core_cache import _cache_hit_item, _cache_key, _duplicate_map, _load_scan_cache, _write_scan_cache
 from .core_models import DEFAULT_MAX_FILES, DEFAULT_METADATA_BYTES, DEFAULT_TEXT_BYTES, BatchScanSummary, RiskBand, ScanItem
 from .core_paths import _display_path, _selected_paths
-from .core_worker import _analyze_file_with_timeout, _timeout_scan_item
+from .core_worker import ScanCancelledError, _analyze_file_with_timeout, _timeout_scan_item
 from .jobs import append_progress
 from .pixel import DEFAULT_PIXEL_MAX_SIDE
 
@@ -39,15 +40,20 @@ def scan_directory(
     hash_db_path: Path | None = None,
     progress_path: Path | None = None,
     path_list: list[Path] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[BatchScanSummary, list[ScanItem]]:
+    _raise_if_cancelled(cancel_event)
     root = Path(directory)
     if not root.is_dir():
         raise NotADirectoryError(str(root))
 
     paths, capped = _selected_paths(root, recursive=recursive, max_files=max_files, allow_symlinks=allow_symlinks, path_list=path_list)
+    _raise_if_cancelled(cancel_event)
     append_progress(progress_path, "start", root=str(root), total=len(paths), capped=capped, pixel_mode=pixel_mode, workers=workers)
 
+    _raise_if_cancelled(cancel_event)
     duplicates = _duplicate_map(paths, root=root, max_file_bytes=max_file_bytes, hash_db_path=hash_db_path) if dedupe or hash_db_path else {}
+    _raise_if_cancelled(cancel_event)
     cache = _load_scan_cache(cache_path)
     cache_items: dict[str, object] = {}
     if cache is not None:
@@ -58,6 +64,7 @@ def scan_directory(
     initial_cache_keys = set(cache_items)
 
     def analyze_one(path: Path) -> tuple[ScanItem, str | None, bool]:
+        _raise_if_cancelled(cancel_event)
         if path in duplicates:
             display_path = _display_path(path, root=root)
             try:
@@ -101,6 +108,7 @@ def scan_directory(
             model_path=model_path,
             per_file_timeout_seconds=per_file_timeout_seconds,
             audio_max_analysis_seconds=audio_max_analysis_seconds,
+            cancel_event=cancel_event,
         )
         return item, None if item.status.startswith("timeout_") else key, False
 
@@ -112,6 +120,7 @@ def scan_directory(
             futures = [executor.submit(analyze_one, path) for path in paths]
             for future in as_completed(futures):
                 result = future.result()
+                _raise_if_cancelled(cancel_event)
                 analyzed.append(result)
                 item, key, was_cached = result
                 completed_count += 1
@@ -125,6 +134,7 @@ def scan_directory(
     else:
         for path in paths:
             result = analyze_one(path)
+            _raise_if_cancelled(cancel_event)
             analyzed.append(result)
             item, key, was_cached = result
             completed_count += 1
@@ -138,17 +148,23 @@ def scan_directory(
 
     cached_count = sum(1 for _, _, was_cached in analyzed if was_cached)
     items = [item for item, _, _ in analyzed]
+    _raise_if_cancelled(cancel_event)
     if cache is not None:
         for item, key, _ in analyzed:
             if key:
                 cache_items[key] = item.to_json()
         _write_scan_cache(cache_path, cache)
 
+    _raise_if_cancelled(cancel_event)
     sorted_items = sort_items(items)
     summary = summarize(sorted_items, capped=capped, cached=cached_count)
     append_progress(progress_path, "finish", summary=summary.to_json())
     return summary, sorted_items
 
+
+def _raise_if_cancelled(cancel_event: threading.Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise ScanCancelledError
 
 def _append_item_progress(path: Path | str | None, index: int, total: int, item: ScanItem, *, cached: bool) -> None:
     append_progress(

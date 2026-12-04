@@ -617,15 +617,33 @@ def _score_from_huggingface_image_classification(profile: dict[str, object], ima
     try:
         image_module = importlib.import_module("PIL.Image")
         transformers = importlib.import_module("transformers")
-        pipeline = getattr(transformers, "pipeline")
-        classifier = pipeline(
-            "image-classification",
-            model=model_id,
-            local_files_only=local_files_only,
-            trust_remote_code=bool(profile.get("trust_remote_code", False)),
-        )
-        with image_module.open(image_path) as image:
-            result = classifier(image.convert("RGB"))
+        auto_model_cls = getattr(transformers, "AutoModelForImageClassification", None)
+        auto_processor_cls = getattr(transformers, "AutoProcessor", None)
+        if auto_model_cls is not None and auto_processor_cls is not None and local_files_only:
+            model_obj = auto_model_cls.from_pretrained(model_id, local_files_only=True)
+            processor_obj = auto_processor_cls.from_pretrained(model_id, local_files_only=True)
+            with image_module.open(image_path) as image:
+                inputs = processor_obj(images=image.convert("RGB"), return_tensors="pt")
+            import torch as _torch
+            with _torch.no_grad():
+                outputs = model_obj(**inputs)
+            logits = outputs.logits
+            probs = _torch.nn.functional.softmax(logits, dim=-1)
+            id2label = model_obj.config.id2label if hasattr(model_obj.config, "id2label") else {}
+            result = []
+            for idx in range(probs.shape[-1]):
+                label = str(id2label.get(idx, str(idx)))
+                result.append({"label": label, "score": float(probs[0, idx].item())})
+        else:
+            pipeline = getattr(transformers, "pipeline")
+            classifier = pipeline(
+                "image-classification",
+                model=model_id,
+                local_files_only=local_files_only,
+                trust_remote_code=bool(profile.get("trust_remote_code", False)),
+            )
+            with image_module.open(image_path) as image:
+                result = classifier(image.convert("RGB"))
     except ImportError as exc:
         return ExternalModelAnalysis(
             False,

@@ -132,8 +132,9 @@ For Deepfake Lens claim-strength changes, the quality pass must also verify that
 
 The local web app must have at least one real HTTP smoke test before a UI or server change is called complete. The smoke test must:
 
-- bind only to `127.0.0.1` unless the user explicitly asks for LAN exposure
-- reject `0.0.0.0` by default with a local-only error such as `local_only_required`
+- bind only to the supported IPv4 loopback hosts, `127.0.0.1` or `localhost`
+- reject IPv6 loopback and LAN hosts with `local_only_required`; there is no LAN override
+- always reject `0.0.0.0` with a local-only error such as `local_only_required`; no override is supported
 - serve the index page through `build_server`
 - call `/api/schema`, then POST JSON to `/api/scan` with `X-Deepfake-Lens-Token`
 - verify GET mutation endpoints return a method error and unsafe absolute paths return stable JSON errors

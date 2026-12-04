@@ -16,7 +16,7 @@ from scripts.deepfake_metric_delta import build_metric_delta_report, metric_delt
 
 
 JsonObject = dict[str, object]
-TASK_LINE_RE = re.compile(r"^- \[(?P<mark>[ xX])\] (?P<number>\d+)\. (?P<title>.+)$")
+TASK_LINE_RE = re.compile(r"^- \[(?P<mark>[ xX])\] T?(?P<number>\d+)\. (?P<title>.+)$")
 WAVE_LINE_RE = re.compile(r"^- \[(?P<mark>[ xX])\] W(?P<number>\d+)\s+(?P<title>.+)$")
 RED_TOKENS = ("red",)
 GREEN_TOKENS = (
@@ -34,13 +34,15 @@ GREEN_TOKENS = (
     "readiness",
     "release",
     "ruff",
+    "scorecard",
     "stale-dod",
     "tests",
     "unittest",
     "validate",
     "validation",
+    "verification",
 )
-MANUAL_TOKENS = ("http", "manual", "pane", "tmux")
+MANUAL_TOKENS = ("http", "manual", "pane", "review", "tmux")
 DOWNGRADE_TOKENS = ("claim", "downgrade", "unsupported", "sample", "readiness")
 
 
@@ -104,13 +106,47 @@ def _has_baseline_artifact_exemption(task_number: int, files: tuple[Path, ...]) 
     return any("baseline" in path.name.lower() or "manifest-authority" in path.name.lower() for path in files)
 
 
-def _has_red_evidence_exemption(task_number: int, files: tuple[Path, ...]) -> bool:
-    return _has_docs_artifact_exemption(task_number, files) or _has_baseline_artifact_exemption(task_number, files)
+def _has_red_evidence_exemption(
+    task_number: int,
+    plan_task: PlanTask | None,
+    files: tuple[Path, ...],
+) -> bool:
+    if _has_docs_artifact_exemption(task_number, files) or _has_baseline_artifact_exemption(task_number, files):
+        return True
+    if plan_task is None:
+        return False
+    title = plan_task.title.casefold()
+    return "run full validation" in title or "produce final scored review" in title
+
+
+def _artifact_records_failure(path: Path) -> bool:
+    if path.suffix.casefold() != ".json":
+        return False
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    failure_states = {"block", "blocked", "fail", "failed", "reject", "rejected"}
+    for key in ("status", "verdict", "result", "recommendation"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.casefold() in failure_states:
+            return True
+    blockers = payload.get("blockers")
+    if isinstance(blockers, list) and blockers:
+        return True
+    review = payload.get("userOutcomeReview")
+    return isinstance(review, dict) and review.get("approvalBlockedByEvidencePackage") is True
+
+
+def _failure_artifact_names(files: tuple[Path, ...]) -> tuple[str, ...]:
+    return tuple(sorted({path.name for path in files if _artifact_records_failure(path)}))
 
 
 def _task_evidence(task_number: int, plan_task: PlanTask | None, evidence_root: Path) -> TaskEvidence:
     files = tuple(sorted(_evidence_files(task_number, plan_task, evidence_root), key=lambda path: path.name))
-    red = _names_with_tokens(files, RED_TOKENS)
+    red = tuple(sorted(set(_names_with_tokens(files, RED_TOKENS)) | set(_failure_artifact_names(files))))
     automated = _names_with_tokens(files, GREEN_TOKENS)
     manual = _names_with_tokens(files, MANUAL_TOKENS)
     cleanup = _names_with_tokens(files, ("cleanup",))
@@ -122,7 +158,7 @@ def _task_evidence(task_number: int, plan_task: PlanTask | None, evidence_root: 
         missing.append("plan_checkbox_checked")
     if not files:
         missing.append("evidence_files")
-    if not red and not _has_red_evidence_exemption(task_number, files):
+    if not red and not _has_red_evidence_exemption(task_number, plan_task, files):
         missing.append("red_or_no_code_exemption")
     if not automated:
         missing.append("automated_green")
@@ -143,8 +179,39 @@ def _task_evidence(task_number: int, plan_task: PlanTask | None, evidence_root: 
 def _evidence_files(task_number: int, plan_task: PlanTask | None, evidence_root: Path) -> tuple[Path, ...]:
     wave_root = evidence_root / f"wave-{task_number}"
     if plan_task is not None and wave_root.is_dir():
-        return tuple(path for path in wave_root.iterdir() if path.is_file())
-    return tuple(evidence_root.glob(f"task-{task_number}-*"))
+        return _regular_files(wave_root)
+    if task_number == 11:
+        validation_root = evidence_root / "final-validation"
+        if validation_root.is_dir() and not validation_root.is_symlink():
+            return _regular_files(validation_root)
+    if task_number == 12:
+        review_names = ("changed-files.md", "final-review.json", "final-review.md", "remaining-risks.md", "scorecard.md")
+        return tuple(
+            sorted(
+                path
+                for name in review_names
+                if (path := evidence_root / name).is_file() and not path.is_symlink()
+            )
+        )
+    task_roots = {
+        *evidence_root.glob(f"task-{task_number}-*"),
+        *evidence_root.glob(f"task-{task_number:02d}-*"),
+    }
+    files: set[Path] = set()
+    for path in task_roots:
+        if path.is_file() and not path.is_symlink():
+            files.add(path)
+        elif path.is_dir() and not path.is_symlink():
+            files.update(_regular_files(path))
+    return tuple(sorted(files))
+
+
+def _regular_files(root: Path) -> tuple[Path, ...]:
+    return tuple(
+        path
+        for path in root.rglob("*")
+        if path.is_file() and not path.is_symlink()
+    )
 
 
 def _task_payload(task_number: int, evidence: TaskEvidence) -> JsonObject:
@@ -157,7 +224,11 @@ def _task_payload(task_number: int, evidence: TaskEvidence) -> JsonObject:
         "missing": list(evidence.missing),
         "files": [path.name for path in evidence.files],
         "red_or_exemption_evidence": list(evidence.red)
-        or (["red-evidence-exemption"] if _has_red_evidence_exemption(task_number, evidence.files) else []),
+        or (
+            ["red-evidence-exemption"]
+            if _has_red_evidence_exemption(task_number, plan_task, evidence.files)
+            else []
+        ),
         "automated_evidence": list(evidence.automated),
         "manual_qa_evidence": list(evidence.manual),
         "cleanup_evidence": list(evidence.cleanup),

@@ -92,7 +92,7 @@ python -m deepfake_lens release --out release-check.json --pipx-check-out pipx-c
 python -m deepfake_lens web --folder /path/to/folder
 ```
 
-The web command is local-only by default: `--host 127.0.0.1` and `--host localhost` are accepted, while `--host 0.0.0.0` fails with `local_only_required` unless the operator explicitly passes `--allow-lan`.
+The pilot web command is local-only: `--host 127.0.0.1` and `--host localhost` are accepted, while IPv6 loopback (`::1`) and non-loopback hosts fail with `local_only_required`. The current server uses an IPv4 listener and has no LAN exposure mode.
 
 ## Operator Contracts
 
@@ -108,7 +108,39 @@ Stable CLI exit codes:
 
 Resumable scans use a SHA-256 keyed cache. A second scan with the same file content and compatible scan options records cached rows with `resume_status="skipped_cached_hash"` and increments `summary.cached`.
 
-The local web server exposes `/api/schema` so operator automation can discover `/api/scan`, `/api/status`, `/api/result`, `/api/job/start`, and `/api/job/status` without scraping the UI. The schema also repeats the CLI exit-code contract, returns the per-session CSRF token, and marks the API as localhost-only unless `--allow-lan` is explicitly passed. Mutating operations use POST JSON with `X-Deepfake-Lens-Token`; GET routes are limited to index/schema/status/result/job-status/heatmap style reads, and unsafe absolute paths outside the selected folder or repository workspace return stable JSON errors.
+The local web server exposes `/api/schema` so operator automation can discover `/api/scan`, `/api/compare`, `/api/plan`, `/api/status`, `/api/result`, `/api/job/start`, and `/api/job/status` without scraping the UI. The schema repeats the CLI exit-code contract, publishes the current local compute limits, and returns the per-session CSRF token only after exact loopback `Host` and browser-origin checks. Mutating operations use POST JSON with `X-Deepfake-Lens-Token`; GET routes are limited to index/schema/status/result/job-status/heatmap style reads, and unsafe absolute paths outside the selected folder or repository workspace return structured JSON errors.
+
+The pilot web process admits at most two aggregate scan/compare operations at once. Request boundaries cap scan/plan inputs at 5,000 files, compare inputs at 500 files and four model profiles, workers at eight, a single file at 2 GiB, per-file analysis at 3,600 seconds, audio analysis at 600 seconds, and plan chunk/checkpoint sizes at 5,000. Values outside these limits fail with `invalid_resource_parameter`; work submitted while both compute slots are occupied fails with `compute_capacity_exceeded` instead of entering an unbounded queue.
+
+Structured local web errors use `error` and `message`, with optional `method`,
+`required_method`, `detail`, `field`, `reason`, `path`, and `allowed_roots`
+fields when the source can name them. Current local error codes include
+`method_not_allowed`, `csrf_required`, `invalid_json_body`, `json_body_must_be_object`,
+`path_not_allowed`, `missing_result_path`, `invalid_result_artifact`,
+`missing_report_path`, `invalid_report_artifact`, `scan_status_failed`,
+`report_merge_failed`, `temporal_analysis_failed`, `path_not_allowed` with
+`reason="entry_outside_scan_root"`, and `invalid_path_list` with
+`reason="malformed_entry"`, `invalid_resource_parameter`, and
+`compute_capacity_exceeded`. These errors describe local request/artifact
+handling only; they do not change claim strength.
+
+The web workbench decision cockpit keeps the operator flow explicit:
+`Evidence source`, `Media / video candidates`, `Candidate / suspicion signals`,
+`Analysis status`, `Verification status`, `Export draft`, and
+`Report review state`. The visible state tokens stay conservative:
+`local-first`, `candidate-unvalidated`, `analysis pending`,
+`detector output requires review`, `verification required`, `export draft`, and
+`report not court-ready until reviewed`.
+
+Package boundary ownership is staged into new modules while legacy imports stay
+as compatibility shims. Current owner modules are
+`deepfake_lens.scan.web_payloads`, `deepfake_lens.web.security`,
+`deepfake_lens.web.errors`, `deepfake_lens.reporting.web_payloads`, and
+`deepfake_lens.claim_policy.status_contract`; legacy import paths
+`deepfake_lens.webapp_scan_payloads`, `deepfake_lens.web_security`,
+`deepfake_lens.webapp_errors`, `deepfake_lens.webapp_reports`, and
+`deepfake_lens.claim_status_contract` re-export the same public symbols for
+callers that have not moved yet.
 
 If installed from the package, the entry point is:
 
@@ -130,7 +162,7 @@ deepfake-lens scan /path/to/folder
 
 ## Local-First Privacy Boundary
 
-Deepfake Lens is local-first. `scan`, `report`, `eval`, `benchmark`, `benchmark-suite`, `calibrate`, `train`, `source-train`, `source-eval`, `video`, `temporal`, `perf`, and the default web review (`web`) read local source media and write local artifacts only. The local-first scan/report/benchmark/web review do not upload media contract means there is no hidden upload, telemetry, or cloud AI call in these local review paths. The web command binds `127.0.0.1` by default; use `--allow-lan` only for an intentionally exposed LAN server.
+Deepfake Lens is local-first. `scan`, `report`, `eval`, `benchmark`, `benchmark-suite`, `calibrate`, `train`, `source-train`, `source-eval`, `video`, `temporal`, `perf`, and the default web review (`web`) read local source media and write local artifacts only. The local-first scan/report/benchmark/web review do not upload media contract means there is no hidden upload, telemetry, or cloud AI call in these local review paths. The pilot web command binds to loopback only and has no LAN exposure mode.
 
 Network-capable behavior is limited to opt-in source checks, and network is limited to explicitly named fetch/install/update commands: `dataset-fetch` downloads bounded public dataset samples, `datasets --verify` can check source URLs, package install/update commands such as `pipx install .`, `python -m pip install --upgrade pipx`, and `git submodule update --init --recursive` contact their configured remotes, and trusted external-command or verifier profiles only run when explicitly configured by the operator. The shareable packages exclude original media by default rule means `repro-package` records commands, environment metadata, checksums, and artifact hashes, not source media contents.
 
@@ -267,7 +299,7 @@ The next-stage plan is implemented as local-first commands and adapters:
 8. Large scans and performance: `--cache`, `--resume`, `--checkpoint-every`, `--workers`, `--dedupe`, `--hash-db`, `--max-file-bytes`, `--per-file-timeout-seconds`, `--audio-max-analysis-seconds`, `--progress`, `--progress-jsonl`, and `--job-manifest-out` support resumable scans with duplicate, oversize, timeout, and long-audio handling. Parallel scans now checkpoint cache/progress as chunks finish instead of waiting for the whole worker pool, and a timed-out file is recorded as `timeout_review_needed` or `timeout_unsupported` while the batch continues. Resume cache keys include SHA-256 content hashes plus resource-bound options, and cached rows expose `resume_status="skipped_cached_hash"` in JSON reports. `scan-plan` writes path-list shards and resumable commands for very large folders, including max file size, timeout, audio-window, worker, cache, and progress options. `scan --path-list` runs one shard, invalid JSONL path-list rows fail with exit code 4, `scan-status` summarizes progress/cache/result state, `scan-merge` combines shard JSON reports, and `perf --pixel-modes --worker-counts --runs` writes files/sec, media duration/sec, timeout count, skipped count, cache-hit, and duplicate-rate metrics for local tuning.
 9. Local web app: `web` starts a localhost-only UI/API with an in-memory job queue, escaped table rendering, recursive/dedupe/resumable scans, `--path-list` shard scans, cache/progress/status fields, large-scan planning, shard result merging, temporal consistency reports, model/fusion profile fields, result save/reopen, model comparison, risk filtering, source-attribution/content-class/forensic-evidence fields, summary counters, and heatmap preview serving constrained to the scanned folder. `/api/schema` documents scan/status/result/job endpoints and the local-only/exit-code operator contract for automation.
 10. Reports and feedback: `--html-out` and `--pdf-out` write review artifacts with optional `--redact-paths`; `--mixed-json-out` writes an image/text folder summary; `deepfake_lens.text` exposes separated text-detector analysis helpers; `report` JSON now includes `schema`, per-file `file_evidence` rows with SHA-256, media kind, evidence classes, claim level, threshold basis, model/profile version, limitations, and reproduce command, plus an `evidence_package_manifest` that hashes derived artifacts while excluding source media unless `--include-original-media` is passed; `eval --case-html-out` and `--case-review-jsonl-out` write false-positive/false-negative review packs with heatmaps, review status, and note fields; `hard-examples` mines eval/source-eval artifacts for false positives, false negatives, source confusions, low-confidence/unknown rows, active-learning rows, per-row `retest_command`, and next source-sample recommendations, then can write a separate hard-regression manifest, compare previously failed hashes against `--current-eval`, reject `--public-pack` output with `missing_license_or_permission`, and emit `release_gate.status=blocked` when a hard-example hash appears in train/calibration/held-out manifests; `review` converts edited review JSONL into feedback JSON, reviewed training manifest, CSV, and HTML so confirmed misses and label corrections can feed calibration/training loops through `--manifest`; `benchmark --html-out` writes an integrated matrix report.
-11. Security/privacy: `security` writes a local-only guardrail report and `red-team` writes spoofing, poisoning, provenance-tamper, corrupt/tiny-file, and leakage checks for defensive QA. The security report includes a `local_first_dependency_check` proving the core package keeps only Pillow as a minimal local pixel dependency, scan/eval/train avoid unexpected outbound network markers, and external commands stay opt-in. Network calls are not used by scan/eval/train, symlink following is opt-in, oversize files can be skipped, report paths can be redacted, case values are escaped, job scans stay local, and the web server binds to localhost unless `--allow-lan` is passed.
+11. Security/privacy: `security` writes a local-only guardrail report and `red-team` writes spoofing, poisoning, provenance-tamper, corrupt/tiny-file, and leakage checks for defensive QA. The security report includes a `local_first_dependency_check` proving the core package keeps only Pillow as a minimal local pixel dependency, scan/eval/train avoid unexpected outbound network markers, and external commands stay opt-in. Network calls are not used by scan/eval/train, symlink following is opt-in, oversize files can be skipped, report paths can be redacted, case values are escaped, job scans stay local, and the pilot web server accepts loopback binding only.
 12. Release prep: `model-card` writes JSON/Markdown model/data cards from model, source-eval, benchmark, and manifest artifacts, including allowed claims, forbidden claims, required evidence, readiness, resubstitution, open-set, and calibration summaries. `claim-policy` enforces the claim ladder from no claim through verified provenance and blocks unsupported source claims before release language is written. `dataset-validate` proves manifests are explicit and non-leaking before benchmark evidence is accepted. `content-provenance` records local verifier/provenance evidence separately from pixel/model inference. `repro-package` records run id, command, git/environment state, input/config hashes, artifact hashes, and a combined config hash for reproducibility bundles. `release` writes local-smoke and model-release readiness flags, validates enabled profile inventories for source URL, license, and checksum evidence, writes pipx install check, and writes release artifact bundle. `readiness` combines release, scan, benchmark, claim-policy, security, source, audio, video, web smoke, quality, and metric-delta artifacts into the bounded final readiness decision; `.github/workflows/deepfake-lens.yml` runs Ruff static checks through `scripts/quality_gate.py`, compile, unit tests, web smoke, schema/audit/provenance, registry/adapter-plan/matrix/validation-suite, calibration report, fusion, benchmark, case-review, mixed scan, perf, and CLI help checks. Static import/lint cleanup follows `docs/deepfake-lens-quality-spec.md`, including tool discovery, import sweeps, worktree residue audits, web smoke artifacts, and explicit claim-boundary reporting. The top-level `ready` flag remains false until a benchmark artifact contains at least one claimable non-empty model profile row and any enabled profile has complete inventory evidence.
 
 Current release command inventory:
@@ -282,6 +314,17 @@ python -m deepfake_lens readiness --release-json artifacts/release-check.json --
 ```
 
 Current public validation supports local pilot review wording only. The lightweight release-gate smoke bundle in `docs/deepfake-lens-benchmark-reproduction-guide.md` is the current no-download command set for bounded image/video/audio/provenance/failure-loop/claim-policy/readiness verification.
+
+The current headed GUI QA command is implemented by
+`scripts/deepfake_completeness_bundle.py`:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD" python scripts/deepfake_completeness_bundle.py --folder fixtures/deepfake-lens-sample --out artifacts/quality-gate/completeness-uplift-20260627 --evidence-root .omo/evidence/deepfake-lens-completeness-uplift-20260627 --headed-browser
+```
+
+Because T9 is still task-owned in the gap-closure plan, treat that command as a
+rerunnable local GUI QA path and require fresh per-viewport artifacts before
+citing it as accepted headed-browser evidence.
 
 Current allowed operator claim: local evidence-bound pilot only. Image-lane benchmark wording is limited to documented held-out artifacts that pass current gates; the bundled fixture/tiny manual holdout stays local triage evidence. Video and audio stay sample-only until their held-out lane counts and metrics pass. Source output remains `source_hint` unless known-source and W7 gates pass. Provenance remains neutral, unsupported, or import/offline-fixture-only unless official verifier evidence is configured. Public benchmark farm validation attempts are replay/accounting/failure/cap/trend evidence, not detector uplift.
 

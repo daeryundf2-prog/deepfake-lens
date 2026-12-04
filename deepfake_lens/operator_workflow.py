@@ -4,6 +4,18 @@ import json
 from pathlib import Path
 
 from .runtime_profiles import build_runtime_profiles
+from .webapp_params import (
+    MAX_CONCURRENT_WEB_COMPUTE,
+    MAX_WEB_AUDIO_ANALYSIS_SECONDS,
+    MAX_WEB_CHECKPOINT_EVERY,
+    MAX_WEB_CHUNK_SIZE,
+    MAX_WEB_COMPARE_FILES,
+    MAX_WEB_COMPARE_MODELS,
+    MAX_WEB_FILE_BYTES,
+    MAX_WEB_PER_FILE_TIMEOUT_SECONDS,
+    MAX_WEB_SCAN_FILES,
+    MAX_WEB_WORKERS,
+)
 
 
 CLI_EXIT_CODES: dict[str, int] = {
@@ -42,9 +54,21 @@ def build_web_api_schema() -> dict[str, object]:
     return {
         "version": "web-api-schema-v1",
         "local_only": True,
-        "transport": "HTTP bound to 127.0.0.1, localhost, or ::1 unless --allow-lan is explicit.",
+        "transport": "HTTP bound only to IPv4 loopback hosts 127.0.0.1 or localhost; IPv6 and LAN binding are unsupported.",
         "cli_exit_codes": dict(CLI_EXIT_CODES),
         "runtime_profiles": runtime_profiles,
+        "web_compute_limits": {
+            "concurrent_operations": MAX_CONCURRENT_WEB_COMPUTE,
+            "scan_files": MAX_WEB_SCAN_FILES,
+            "compare_files": MAX_WEB_COMPARE_FILES,
+            "compare_models": MAX_WEB_COMPARE_MODELS,
+            "workers": MAX_WEB_WORKERS,
+            "file_bytes": MAX_WEB_FILE_BYTES,
+            "per_file_timeout_seconds": MAX_WEB_PER_FILE_TIMEOUT_SECONDS,
+            "audio_analysis_seconds": MAX_WEB_AUDIO_ANALYSIS_SECONDS,
+            "checkpoint_every": MAX_WEB_CHECKPOINT_EVERY,
+            "chunk_size": MAX_WEB_CHUNK_SIZE,
+        },
         "endpoints": [
             {
                 "path": "/api/schema",
@@ -71,6 +95,22 @@ def build_web_api_schema() -> dict[str, object]:
                     "save_path",
                 ],
                 "returns": ["summary", "items", "folder", "saved_to", "cache_path", "progress_jsonl"],
+                "errors": ["error"],
+            },
+            {
+                "path": "/api/compare",
+                "method": "POST",
+                "purpose": "Compare bounded local candidate signals across selected detector profiles.",
+                "query": [
+                    "folder",
+                    "model_path",
+                    "max_files",
+                    "workers",
+                    "max_file_bytes",
+                    "per_file_timeout_seconds",
+                    "audio_max_analysis_seconds",
+                ],
+                "returns": ["version", "folder", "comparisons"],
                 "errors": ["error"],
             },
             {

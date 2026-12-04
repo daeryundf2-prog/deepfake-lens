@@ -82,6 +82,14 @@ def dispatch_eval_public_commands(args: argparse.Namespace, parsers: Mapping[str
         if args.false_negative_out:
             rows = object_rows(cases.get("false_negatives"))
             write_cases_jsonl(args.false_negative_out, rows)
+        if getattr(args, "l4_gate", False):
+            from .evaluate import evaluate_image_detector_l4_gate
+
+            l4_payload = evaluate_image_detector_l4_gate(payload, candidate_key=str(getattr(args, "model_path", "") or ""))
+            if args.l4_gate_out:
+                write_json_report(args.l4_gate_out, l4_payload)
+            print(json.dumps(l4_payload, ensure_ascii=False, indent=2))
+            return 0
         print(json.dumps(payload["metrics"], ensure_ascii=False, indent=2))
         return 0
     if args.command == "public-smoke-report":

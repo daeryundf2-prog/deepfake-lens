@@ -106,6 +106,11 @@ class OperatorTask15Test(unittest.TestCase):
 
             self.assertEqual(schema["version"], "web-api-schema-v1")
             self.assertTrue(schema["local_only"])
+            self.assertEqual(
+                schema["transport"],
+                "HTTP bound only to IPv4 loopback hosts 127.0.0.1 or localhost; IPv6 and LAN binding are unsupported.",
+            )
+            self.assertNotIn("::1", str(schema["transport"]))
             self.assertIn("/api/scan", endpoints)
             self.assertIn("/api/status", endpoints)
             self.assertIn("/api/result", endpoints)

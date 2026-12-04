@@ -58,6 +58,47 @@ def write_model_stack_profile(path: Path | str, model_specs: list[str], *, name:
     return payload
 
 
+def activate_model_stack_profile(stack_path: Path | str) -> dict[str, object]:
+    path = Path(stack_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"model stack profile not found: {path}")
+    payload: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    components = payload.get("components")
+    if not isinstance(components, list):
+        components = []
+    active_members: list[dict[str, object]] = []
+    for component in components:
+        if not isinstance(component, dict):
+            continue
+        profile_path = Path(str(component.get("path") or ""))
+        profile = _read_stack_component_profile(profile_path)
+        enabled = bool(profile.get("enabled"))
+        if enabled:
+            component["status"] = "active"
+            component["skip_reason"] = ""
+            component["claim_ceiling"] = str(profile.get("claim_ceiling") or "L2 benchmark comparison only")
+            active_members.append(component)
+        else:
+            component["status"] = "scaffold"
+            component["skip_reason"] = "component profile not enabled; run models --activate-profile first"
+    active_count = len(active_members)
+    if active_count > 0:
+        payload["score_contribution_allowed"] = True
+        payload["readiness_contribution_allowed"] = True
+        payload["claim_ceiling"] = "L2 benchmark comparison only until held-out L4 gate evidence is recorded"
+        payload["failure_mode"] = "active_members_present"
+    else:
+        payload["score_contribution_allowed"] = False
+        payload["readiness_contribution_allowed"] = False
+        payload["claim_ceiling"] = "unsupported"
+        payload["failure_mode"] = "no_active_members"
+    payload["components"] = components
+    payload["active_member_count"] = active_count
+    payload["active_members"] = [str(m.get("key") or m.get("path") or "") for m in active_members]
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
 def _stack_component(row: dict[str, object]) -> dict[str, object]:
     path = str(row.get("path") or "")
     profile_path = Path(path)

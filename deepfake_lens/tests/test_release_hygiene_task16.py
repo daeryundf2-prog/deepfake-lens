@@ -33,6 +33,97 @@ def _is_covered(path: str, patterns: list[str]) -> bool:
 
 
 class ReleaseHygieneTask16Test(unittest.TestCase):
+    def test_gap_closure_evidence_verifier_parses_prefixed_todo_labels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.md"
+            evidence = root / "evidence"
+            plan.write_text(
+                "## Todos\n- [x] T1. Baseline\n- [x] T2. Structured errors\n",
+                encoding="utf-8",
+            )
+            evidence.mkdir()
+            for task in (1, 2):
+                (evidence / f"task-{task}-red.txt").write_text("RED\n", encoding="utf-8")
+                (evidence / f"task-{task}-focused-tests.txt").write_text("OK\n", encoding="utf-8")
+                (evidence / f"task-{task}-manual.txt").write_text("manual QA PASS\n", encoding="utf-8")
+
+            payload = evidence_verifier.build_manifest(plan, evidence, 2)
+
+        self.assertEqual(payload["status"], "pass")
+        self.assertEqual(object_value(payload["summary"])["passed"], 2)
+
+    def test_gap_closure_evidence_verifier_reads_zero_padded_task_directories(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = root / "plan.md"
+            evidence = root / "evidence"
+            task_root = evidence / "task-01-baseline"
+            plan.write_text("## Todos\n- [x] T1. Baseline\n", encoding="utf-8")
+            task_root.mkdir(parents=True)
+            (task_root / "task-1-red.txt").write_text("RED\n", encoding="utf-8")
+            (task_root / "task-1-focused-tests.txt").write_text("OK\n", encoding="utf-8")
+            (task_root / "task-1-manual.txt").write_text("manual QA PASS\n", encoding="utf-8")
+
+            payload = evidence_verifier.build_manifest(plan, evidence, 1)
+
+        self.assertEqual(payload["status"], "pass")
+        self.assertEqual(object_value(payload["summary"])["passed"], 1)
+
+    def test_gap_closure_evidence_verifier_reads_final_validation_and_review_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp)
+            validation = evidence / "final-validation"
+            validation.mkdir()
+            (validation / "unittest-full.log").write_text("OK\n", encoding="utf-8")
+            for name in ("final-review.md", "final-review.json", "changed-files.md", "remaining-risks.md", "scorecard.md"):
+                (evidence / name).write_text("review\n", encoding="utf-8")
+
+            validation_files = evidence_verifier._evidence_files(
+                11,
+                evidence_verifier.PlanTask(11, "Run full validation and fix regressions", True),
+                evidence,
+            )
+            review_files = evidence_verifier._evidence_files(
+                12,
+                evidence_verifier.PlanTask(12, "Produce final scored review and reviewable change package", True),
+                evidence,
+            )
+
+        self.assertEqual([path.name for path in validation_files], ["unittest-full.log"])
+        self.assertEqual(
+            [path.name for path in review_files],
+            ["changed-files.md", "final-review.json", "final-review.md", "remaining-risks.md", "scorecard.md"],
+        )
+
+    def test_gap_closure_evidence_verifier_reads_failed_review_as_red_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            evidence = Path(tmp)
+            task_root = evidence / "task-04-contract"
+            task_root.mkdir()
+            (task_root / "final-regate.json").write_text(
+                '{"status":"fail","blockers":[{"id":"claim-boundary"}]}\n',
+                encoding="utf-8",
+            )
+            (task_root / "focused-tests.log").write_text("OK\n", encoding="utf-8")
+            (task_root / "manual-review.md").write_text("reviewed\n", encoding="utf-8")
+
+            result = evidence_verifier._task_evidence(
+                4,
+                evidence_verifier.PlanTask(4, "Introduce a single claim/status token contract", True),
+                evidence,
+            )
+
+        self.assertEqual(result.missing, ())
+        self.assertEqual(result.red, ("final-regate.json",))
+
+    def test_gap_closure_evidence_verifier_exempts_validation_and_review_only_tasks_from_red(self) -> None:
+        validation = evidence_verifier.PlanTask(11, "Run full validation and fix regressions", True)
+        review = evidence_verifier.PlanTask(12, "Produce final scored review and reviewable change package", True)
+
+        self.assertTrue(evidence_verifier._has_red_evidence_exemption(11, validation, ()))
+        self.assertTrue(evidence_verifier._has_red_evidence_exemption(12, review, ()))
+
     def test_ci_workflow_covers_standalone_deepfake_lens_paths(self) -> None:
         patterns = _workflow_patterns()
         required_paths = [

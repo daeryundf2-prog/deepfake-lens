@@ -43,6 +43,10 @@ def add_model_parsers(
 
     models_parser = subparsers.add_parser("models", help="list researched detector integration candidates")
     models_parser.add_argument("--status", action="store_true", help="write the fail-closed model profile governance inventory")
+    models_parser.add_argument("--cache-status", action="store_true", help="print local checkpoint cache status")
+    models_parser.add_argument("--activate-profile", type=Path, help="activate a runtime profile after checkpoint and license are ready")
+    models_parser.add_argument("--activate-stack", type=Path, help="activate a model stack profile by enabling active members")
+    models_parser.add_argument("--license-accepted", action="store_true", help="confirm upstream license review for profile activation")
     models_parser.add_argument("--focus", help="filter by task, key, name, or adapter target")
     models_parser.add_argument("--media", choices=["image", "video", "audio", "text", "benchmark"], help="filter candidates by media type")
     models_parser.add_argument("--json-out", type=Path)

@@ -14,6 +14,7 @@ __pycache__/
 cases/
 .yhmt/
 .deepfake-lens-scan-cache.json
+.deepfake-lens-cache/
 .omo/
 .omx/
 artifacts/models/

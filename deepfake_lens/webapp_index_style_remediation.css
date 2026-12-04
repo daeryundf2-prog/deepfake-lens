@@ -1,5 +1,171 @@
+    .language-option {
+      min-height: 44px;
+    }
+
+    .bilingual-phrase {
+      display: flex;
+      column-gap: var(--space-1);
+      flex-wrap: wrap;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .bilingual-phrase .phrase-en,
+    .bilingual-phrase .phrase-ko {
+      min-width: 0;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .bilingual-phrase.protect-ko-phrase .phrase-ko {
+      display: inline-flex;
+      white-space: nowrap;
+    }
+
+    .bilingual-phrase .phrase-separator {
+      display: none;
+    }
+
+    @media (max-width: 1024px) {
+      .status-chip.bilingual-phrase {
+        flex-direction: column;
+        align-items: flex-start;
+        width: auto;
+        max-width: 100%;
+      }
+
+      .panel-title-row #analysis-state.bilingual-phrase {
+        flex: 0 0 100%;
+      }
+
+      .panel-title-row > *,
+      .queue-metrics > div,
+      .workbench-grid > * {
+        min-width: 0;
+        max-width: 100%;
+      }
+
+      html.has-review-data .shell {
+        padding-top: var(--space-2);
+      }
+
+      html.has-review-data .top {
+        align-items: center;
+        padding-bottom: var(--space-2);
+      }
+
+      html.has-review-data .top > div:first-child .eyebrow,
+      html.has-review-data .top > div:first-child .subtitle,
+      html.has-review-data .status-stack,
+      html.has-review-data .workbench-head {
+        display: none;
+      }
+
+      html.has-review-data .top-actions {
+        min-width: 0;
+      }
+
+      html.has-review-data .workbench {
+        margin-top: var(--space-2);
+      }
+
+      html.has-review-data .operator-question-strip {
+        gap: var(--space-2);
+        padding: var(--space-2);
+      }
+
+      html.has-review-data .operator-flow-item {
+        min-height: 32px;
+        padding: var(--space-1) var(--space-2);
+      }
+
+      html.has-review-data .operator-flow-item strong {
+        display: none;
+      }
+
+      html.has-review-data .workbench-grid {
+        gap: var(--space-2);
+        padding: var(--space-2);
+      }
+
+      html.has-review-data .workbench-panel {
+        min-height: 0;
+        padding: var(--space-2);
+      }
+
+      html.has-review-data .workbench-grid .decision-panel {
+        order: 1;
+      }
+
+      html.has-review-data .workbench-grid .queue-panel {
+        order: 2;
+      }
+
+      html.has-review-data .workbench-grid .source-panel {
+        order: 3;
+      }
+
+      html.has-review-data .decision-panel .panel-copy,
+      html.has-review-data .decision-panel .status-list,
+      html.has-review-data .queue-panel .status-list,
+      html.has-review-data .state-panel .panel-copy,
+      html.has-review-data .state-panel .status-list,
+      html.has-review-data .artifact-panel .panel-copy {
+        display: none;
+      }
+
+      html.has-review-data .decision-answer,
+      html.has-review-data .queue-metrics {
+        margin-block: var(--space-2);
+      }
+    }
+
     @media (max-width: 640px) {
       .operator-flow-action {
         order: -1;
+        min-height: 44px;
+      }
+
+      html.has-review-data .top {
+        flex-direction: row;
+      }
+
+      html.has-review-data .top h1 {
+        font-size: 18px;
+      }
+
+      html.has-review-data .operator-flow-items {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      html.has-review-data .operator-flow-item,
+      html.has-review-data .operator-flow-item:nth-child(4n) {
+        min-height: 30px;
+        padding: var(--space-1);
+      }
+
+      html.has-review-data .operator-flow-item span {
+        font-size: 11px;
+        line-height: 1.2;
+      }
+
+      html[lang="ko"].has-review-data .operator-flow-item span,
+      html[lang="ko"].has-review-data .panel-title-row .status-chip,
+      html[lang="ko"].has-review-data .decision-answer span,
+      html[lang="ko"].has-review-data .decision-answer strong,
+      html[lang="ko"].has-review-data .decision-reason,
+      html[lang="ko"].has-review-data .queue-metrics strong,
+      html[lang="ko"].has-review-data .queue-metrics span {
+        word-break: keep-all;
+        overflow-wrap: break-word;
+      }
+
+      html.has-review-data .queue-metrics {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      }
+
+      html.has-review-data .queue-metrics div {
+        min-height: 56px;
       }
     }

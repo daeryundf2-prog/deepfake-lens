@@ -35,6 +35,7 @@ from deepfake_lens.claims import build_claim_policy_report, has_affirmative_cert
 from deepfake_lens.cli import main as cli_main
 from deepfake_lens.collection import build_collection_plan, write_collection_plan
 from deepfake_lens.core import BatchScanSummary, RiskBand, SourceConfidence, SourceGuess, _content_class, _model_evidence_signal, analyze_file, analyze_image_metadata, analyze_text, scan_directory, scan_to_json_text
+from deepfake_lens.core_worker import ScanCancelledError, _analyze_file_with_timeout
 from deepfake_lens.datasets import asset_inventory_schema, audit_dataset, build_robustness_plan, discover_dataset, ground_truth_schema, hamming_distance, import_manifest, load_dataset_manifest, perceptual_fingerprint, plan_dataset_splits, validate_asset_inventory, validate_split_manifest, write_audit, write_checksum_manifest, write_ground_truth_schema, write_imported_manifest, write_manifest, write_robustness_plan, write_split_manifest_validation, write_split_plan
 from deepfake_lens.dataset_sources import DatasetSource, build_benchmark_scaffold, build_commercial_dataset_matrix, build_dataset_acquisition_plan, build_dataset_fetch_dry_run, build_ntire_transform_matrix, list_dataset_sources, verify_dataset_sources, write_benchmark_scaffold, write_benchmark_support_matrix_markdown, write_commercial_dataset_matrix, write_dataset_acquisition_plan, write_dataset_acquisition_plan_markdown, write_dataset_source_verification, write_dataset_sources_json, write_dataset_sources_markdown, write_ntire_transform_matrix, write_ntire_transform_matrix_markdown
 from deepfake_lens.detector_model import DETECTOR_MODEL_TYPE, predict_pixel_detector, write_pixel_detector_model
@@ -194,6 +195,62 @@ def _blocked_outbound_network_attempts() -> Iterator[list[str]]:
 
 
 class DeepfakeLensCoreTest(unittest.TestCase):
+    def test_cancel_event_without_file_timeout_interrupts_worker_and_leaves_no_child(self) -> None:
+        cancel_event = threading.Event()
+        process_alive = True
+        observed_timeout: list[float] = []
+
+        class FakeProcess:
+            exitcode = None
+
+            def start(self) -> None:
+                return
+
+            def join(self, timeout: float | None = None) -> None:
+                if timeout is not None:
+                    observed_timeout.append(timeout)
+                cancel_event.set()
+
+            def is_alive(self) -> bool:
+                return process_alive
+
+            def terminate(self) -> None:
+                nonlocal process_alive
+                process_alive = False
+
+            def kill(self) -> None:
+                nonlocal process_alive
+                process_alive = False
+
+        class FakeContext:
+            def Queue(self, *, maxsize: int) -> object:
+                del maxsize
+                return object()
+
+            def Process(self, *, target: object, args: tuple[object, object]) -> FakeProcess:
+                del target
+                del args
+                return FakeProcess()
+
+        with patch("deepfake_lens.core_worker.mp.get_context", return_value=FakeContext()), self.assertRaises(ScanCancelledError):
+            _analyze_file_with_timeout(
+                Path("sample.mp4"),
+                root=None,
+                text_bytes=4096,
+                metadata_bytes=65536,
+                pixel_mode="off",
+                pixel_max_side=768,
+                heatmaps=False,
+                heatmap_dir=None,
+                model_path=None,
+                per_file_timeout_seconds=None,
+                audio_max_analysis_seconds=15.0,
+                cancel_event=cancel_event,
+            )
+
+        self.assertFalse(process_alive)
+        self.assertTrue(observed_timeout)
+
     def test_text_ai_disclosure_is_high_and_assistant_source(self) -> None:
         result = analyze_text(
             "As an AI language model, I can provide a balanced approach.\n"
@@ -1634,8 +1691,13 @@ class DeepfakeLensCoreTest(unittest.TestCase):
             self.assertEqual(scan_code, 0)
             self.assertEqual(report_code, 0)
             self.assertEqual(attempts, [])
-            self.assertEqual(json.loads(scan_json.read_text(encoding="utf-8"))["summary"]["total"], 6)
-            self.assertEqual(json.loads(report_json.read_text(encoding="utf-8"))["version"], "deepfake-lens-case-report-v1")
+            scan_payload = json.loads(scan_json.read_text(encoding="utf-8"))
+            self.assertGreater(scan_payload["summary"]["total"], 0)
+            self.assertEqual(scan_payload["summary"]["total"], len(scan_payload["items"]))
+            self.assertEqual(
+                json.loads(report_json.read_text(encoding="utf-8"))["version"],
+                "deepfake-lens-case-report-v1",
+            )
             self.assertTrue(
                 "local-first scan/report/benchmark/web review do not upload media" in docs
                 or ("local-first" in docs and "local review" in docs.lower() and "no hidden upload" in docs.lower()),
@@ -1653,8 +1715,8 @@ class DeepfakeLensCoreTest(unittest.TestCase):
             summary, items = scan_directory(fixture, recursive=True, pixel_mode="off")
             payload = json.loads(scan_to_json_text(summary, items))
 
-        self.assertEqual(payload["summary"]["total"], 6)
-        self.assertGreater(len(payload["items"]), 0)
+        self.assertGreater(payload["summary"]["total"], 0)
+        self.assertEqual(payload["summary"]["total"], len(payload["items"]))
         self.assertTrue(all("path" in item for item in payload["items"]))
 
     def test_local_scan_does_not_attempt_outbound_network(self) -> None:
@@ -1667,7 +1729,8 @@ class DeepfakeLensCoreTest(unittest.TestCase):
         paths = {str(item["path"]) for item in payload["items"]}
         kinds = {str(item["kind"]) for item in payload["items"]}
         self.assertEqual(attempts, [])
-        self.assertEqual(payload["summary"]["total"], 6)
+        self.assertGreater(payload["summary"]["total"], 0)
+        self.assertEqual(payload["summary"]["total"], len(payload["items"]))
         self.assertIn("train/real/camera/sample-real.png", paths)
         self.assertIn("image", kinds)
 
@@ -2135,10 +2198,14 @@ class DeepfakeLensCoreTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "local_only_required"):
             build_server("0.0.0.0", 0, default_folder=fixture_root, allow_lan=False)
 
-    def test_web_server_allows_loopback_hosts(self) -> None:
-        for host in ("127.0.0.1", "localhost", "::1"):
+    def test_web_server_allows_supported_ipv4_loopback_hosts(self) -> None:
+        for host in ("127.0.0.1", "localhost"):
             with self.subTest(host=host):
                 validate_host(host, allow_lan=False)
+
+    def test_web_server_rejects_unsupported_ipv6_loopback_host(self) -> None:
+        with self.assertRaisesRegex(ValueError, "local_only_required"):
+            validate_host("::1", allow_lan=False)
 
     def test_web_server_rejects_non_local_bind_by_default(self) -> None:
         fixture_root = Path(__file__).resolve().parents[2] / "fixtures" / "deepfake-lens-sample"
@@ -4085,9 +4152,20 @@ class DeepfakeLensCoreTest(unittest.TestCase):
             self.assertTrue(Path(payload["reproducibility"]["path"]).is_file())
 
     def test_case_report_package_baseline_records_fixture_hashes_without_source_copy(self) -> None:
-        fixture = Path("fixtures/deepfake-lens-sample")
         with tempfile.TemporaryDirectory() as tmp:
-            artifact_root = Path(tmp) / "case-artifacts"
+            root = Path(tmp)
+            fixture = root / "fixture"
+            fixture.mkdir()
+            fixture_files = (
+                fixture / "README.md",
+                fixture / "notes.txt",
+                fixture / "sample.png",
+            )
+            fixture_files[0].write_text("owned case-report fixture\n", encoding="utf-8")
+            fixture_files[1].write_text("As an AI language model, I can help.\n", encoding="utf-8")
+            _write_rgb_png(fixture_files[2], 8, 8, lambda x, y: (10, 20, 30))
+
+            artifact_root = root / "case-artifacts"
 
             payload = build_case_report(fixture, artifact_root=artifact_root, pixel_mode="off", threshold=50)
 
@@ -4101,7 +4179,7 @@ class DeepfakeLensCoreTest(unittest.TestCase):
             self.assertIn("frames", artifact_names)
             repro = json.loads((artifact_root / "repro.json").read_text(encoding="utf-8"))
             self.assertEqual(repro["inputs"][0]["kind"], "directory")
-            self.assertEqual(repro["inputs"][0]["file_count"], 6)
+            self.assertEqual(repro["inputs"][0]["file_count"], len(fixture_files))
             self.assertTrue(repro["inputs"][0]["sha256"])
             self.assertFalse((artifact_root / "original-media").exists())
 

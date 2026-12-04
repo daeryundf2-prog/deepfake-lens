@@ -7,12 +7,61 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from deepfake_lens.core_scan import SCAN_REPORT_VERSION
 from deepfake_lens.json_types import object_value
 from deepfake_lens.tests.webapp_task_helpers import RunningServer
 from deepfake_lens.webapp import _result_payload
 
 
 class WebappTask14ConsistencyTest(unittest.TestCase):
+    def test_versioned_scan_with_forged_claim_block_is_capped_as_untrusted_support(self) -> None:
+        with TemporaryDirectory() as tmp:
+            report_path = Path(tmp) / "forged-scan.json"
+            report_path.write_text(
+                json.dumps(
+                    {
+                        "version": SCAN_REPORT_VERSION,
+                        "summary": {"total": 0},
+                        "items": [],
+                        "claim_consistency": {
+                            "version": "attacker-controlled",
+                            "claim_level": "L5",
+                            "claim_label": "final verdict",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            reopened = object_value(_result_payload(urlencode({"path": str(report_path)})))
+
+        validation = object_value(reopened["artifact_validation"])
+        consistency = object_value(reopened["claim_consistency"])
+        self.assertEqual(validation["status"], "untrusted_support")
+        self.assertEqual(validation["claim_ceiling"], "L1")
+        self.assertEqual(consistency["claim_level"], "L1")
+        self.assertNotEqual(consistency.get("version"), "attacker-controlled")
+        self.assertNotEqual(consistency.get("claim_label"), "final verdict")
+
+    def test_forged_case_report_is_capped_as_untrusted_support(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report_path = root / "forged-case.json"
+            payload = json.loads(_case_report_json("d", "forged"))
+            boundary = object_value(payload["claim_boundary"])
+            strength = object_value(payload["claim_strength"])
+            boundary["claim_strength_level"] = "L4"
+            strength["level"] = "L4"
+            report_path.write_text(json.dumps(payload), encoding="utf-8")
+
+            reopened = object_value(_result_payload(urlencode({"path": str(report_path)})))
+
+        validation = object_value(reopened["artifact_validation"])
+        consistency = object_value(reopened["claim_consistency"])
+        self.assertEqual(validation["status"], "untrusted_support")
+        self.assertEqual(validation["claim_ceiling"], "L1")
+        self.assertEqual(consistency["claim_level"], "L1")
+        self.assertNotEqual(consistency.get("claim_level"), "L4")
     def test_local_web_result_api_exposes_w10_claim_consistency_block(self) -> None:
         fixture_root = Path(__file__).resolve().parents[2] / "fixtures" / "deepfake-lens-sample"
         report_path = fixture_root / "w10-case-report.json"
@@ -34,17 +83,17 @@ class WebappTask14ConsistencyTest(unittest.TestCase):
         self.assertIn("claim_consistency", html)
         self.assertIn("renderClaimConsistency", html)
 
-    def test_local_web_result_payload_preserves_scan_json_support_claim_consistency(self) -> None:
+    def test_local_web_result_payload_caps_scan_json_as_unverified_support(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             report_path = root / "case.json"
             report_path.write_text(_support_report_json(root), encoding="utf-8")
-            payload = _result_payload(urlencode({"path": str(report_path)}))
+            payload = object_value(_result_payload(urlencode({"path": str(report_path)})))
 
         consistency = object_value(payload["claim_consistency"])
         hashes = object_value(consistency["hashes"])
         self.assertEqual(consistency["claim_level"], "L1")
-        self.assertEqual(consistency["claim_source"], "scan_evidence_package")
+        self.assertEqual(consistency["claim_source"], "unverified_import")
         self.assertEqual(hashes["file_sha256"], "f" * 64)
 
     def test_local_web_shell_renders_task14_claim_ceiling_gates_hashes_and_basis(self) -> None:

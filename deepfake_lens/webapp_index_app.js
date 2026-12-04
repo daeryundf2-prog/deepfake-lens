@@ -9,6 +9,7 @@
       button.addEventListener('click', () => {
         setLanguage(button.dataset.langOption || defaultLanguage, {syncUrl: true});
         renderSummary(lastSummaryData);
+        renderRows();
       });
     });
 
@@ -39,7 +40,7 @@
       const params = new URLSearchParams(new FormData(event.target));
       const data = await fetchJson('/api/result?' + params.toString());
       lastItems = data.items || [];
-      lastRoot = data.folder || document.querySelector('#scan-form [name="folder"]').value || '';
+      lastRoot = data.folder || scanField('folder').value || '';
       syncPaths(data);
       renderSummary(data);
       renderRows();
@@ -47,8 +48,8 @@
     });
 
     document.querySelector('#compare-button').addEventListener('click', async () => {
-      const params = new URLSearchParams(new FormData(document.querySelector('#scan-form')));
-      setOutput(await fetchJson('/api/compare?' + params.toString()));
+      const formData = new FormData(document.querySelector('#scan-form'));
+      setOutput(await postJson('/api/compare', formPayload(formData)));
     });
 
     document.querySelector('#download-button').addEventListener('click', () => {
@@ -61,10 +62,10 @@
       const params = inheritScanDefaults(new URLSearchParams(new FormData(event.target)));
       const data = await postJson('/api/plan', paramsPayload(params));
       const first = (data.chunks || [])[0] || {};
-      if (first.path_list) document.querySelector('#scan-form [name="path_list"]').value = first.path_list;
-      if (first.cache_path) document.querySelector('#scan-form [name="cache"]').value = first.cache_path;
+      if (first.path_list) scanField('path_list').value = first.path_list;
+      if (first.cache_path) scanField('cache').value = first.cache_path;
       if (first.progress_jsonl) {
-        document.querySelector('#scan-form [name="progress_jsonl"]').value = first.progress_jsonl;
+        scanField('progress_jsonl').value = first.progress_jsonl;
         document.querySelector('#status-form [name="progress_jsonl"]').value = first.progress_jsonl;
       }
       if (first.result_json) {
@@ -110,6 +111,10 @@
       return params;
     }
 
+    function scanField(name) {
+      return document.querySelector(`[name="${name}"][form="scan-form"], #scan-form [name="${name}"]`);
+    }
+
     function syncPaths(data) {
       if (data.saved_to) {
         document.querySelector('#open-form [name="path"]').value = data.saved_to;
@@ -124,6 +129,8 @@
     function renderSummary(data) {
       lastSummaryData = data || {};
       const summary = data.summary || data.finish_summary || {};
+      const reviewDataAvailable = hasReviewData(data, summary);
+      document.documentElement.classList.toggle('has-review-data', reviewDataAvailable);
       const stats = [
         ['total', summary.total ?? data.total_files ?? data.total_items ?? 0],
         ['high', summary.high ?? 0],
@@ -136,6 +143,7 @@
       ];
       document.querySelector('#summary').innerHTML = stats.map(([label, value]) => `<div class="stat"><strong>${esc(value)}</strong><span>${esc(summaryLabel(label))}</span></div>`).join('');
       renderWorkbenchState(data, summary);
+      renderReviewOutcome(data, summary, reviewDataAvailable);
       renderClaimHonesty(data);
       renderClaimConsistency(data);
     }
@@ -146,27 +154,18 @@
       rows.innerHTML = '';
       for (const item of lastItems) {
         const result = item.result || {};
-        const risk = result.band_label || item.status || '-';
-        if (filter && risk !== filter) continue;
+        const rawRisk = result.band_label || item.status || '-';
+        if (filter && rawRisk !== filter) continue;
+        const risk = localizedRiskLabel(result, rawRisk);
         const pixelInfo = result.pixel_analysis && result.pixel_analysis.available ? result.pixel_analysis : null;
         const modelInfo = result.model_analysis && result.model_analysis.available ? result.model_analysis : null;
         const sourceEvidence = result.model_analysis?.source_unknown_reason || (result.model_analysis?.source_top_matches || []).slice(0, 2).map((m) => `${m.source}:${m.probability ?? m.similarity ?? ''}`).join(' ');
         const reason = strongestReason(result);
         const heatmap = pixelInfo && pixelInfo.heatmap_path ? `<img alt="heatmap" src="/api/heatmap?root=${encodeURIComponent(lastRoot)}&path=${encodeURIComponent(pixelInfo.heatmap_path)}">` : '';
         const riskClass = result.band === 'high' ? 'risk-high' : result.band === 'medium' ? 'risk-medium' : result.band === 'low' ? 'risk-low' : '';
-        rows.insertAdjacentHTML('beforeend', `<tr><td class="${riskClass}">${esc(risk)}</td><td>${esc(result.score ?? '-')}</td><td>${esc(result.content_class || '-')}</td><td>${esc(reason)}</td><td>${esc(result.source_attribution_label || result.source_guess?.label || '-')}<br><span class="muted">${esc(sourceEvidence || '')}</span></td><td>${esc(modelInfo ? modelInfo.score : '-')}</td><td>${esc(pixelInfo ? pixelInfo.score : '-')}</td><td>${esc(item.path)}</td><td>${heatmap}</td></tr>`);
+        const sourceLabel = localizedSourceLabel(result);
+        rows.insertAdjacentHTML('beforeend', `<tr><td class="${riskClass}">${esc(risk)}</td><td>${esc(result.score ?? '-')}</td><td>${esc(result.content_class || '-')}</td><td>${esc(reason)}</td><td>${esc(sourceLabel)}<br><span class="muted">${esc(sourceEvidence || '')}</span></td><td>${esc(modelInfo ? modelInfo.score : '-')}</td><td>${esc(pixelInfo ? pixelInfo.score : '-')}</td><td>${esc(item.path)}</td><td>${heatmap}</td></tr>`);
       }
-    }
-
-    function strongestReason(result) {
-      const signals = Array.isArray(result.signals) ? result.signals : [];
-      const signal = signals[0] || {};
-      const title = signal.title || '';
-      const detail = signal.detail || '';
-      if (title && detail) return `${title}: ${detail}`;
-      if (title) return title;
-      const limitations = Array.isArray(result.limitations) ? result.limitations : [];
-      return limitations[0] || translate('table.noSignal');
     }
 
     function setJob(text) {

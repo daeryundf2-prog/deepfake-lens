@@ -37,6 +37,8 @@ def add_eval_parsers(
     eval_parser.add_argument("--localization", action="store_true", help="write heatmaps and score them against mask files when present")
     eval_parser.add_argument("--heatmap-dir", type=Path)
     eval_parser.add_argument("--robustness", action="store_true", help="also summarize transform-named robustness folders")
+    eval_parser.add_argument("--eval-gate", "--level4-gate", "--l4-gate", dest="l4_gate", action="store_true", help="also evaluate claim gate metrics (AUROC, AP, FPR, FNR, ECE)")
+    eval_parser.add_argument("--eval-gate-out", "--level4-gate-out", "--l4-gate-out", dest="l4_gate_out", type=Path, help="write claim gate evaluation JSON")
     eval_parser.add_argument("--redact-paths", action="store_true")
 
     public_smoke_parser = subparsers.add_parser("public-smoke-report", help="summarize public AIGC eval misses by generator")

@@ -26,6 +26,28 @@
       updateStatusText('#report-state', 'report not court-ready until reviewed');
     }
 
+    function hasReviewData(data, summary) {
+      const total = summary.total ?? data.total_files ?? data.total_items ?? 0;
+      return lastItems.length > 0 || (Array.isArray(data.items) && data.items.length > 0) || Number(total) > 0;
+    }
+
+    function renderReviewOutcome(data, summary, reviewDataAvailable) {
+      const progressToken = reviewDataAvailable ? 'detector output requires review' : 'analysis pending';
+      updateStatusText('.workbench-head .status-strip .status-chip.review', progressToken);
+      updateStatusText('.operator-flow-item:nth-child(4) strong', progressToken);
+      if (!reviewDataAvailable) return;
+
+      const items = Array.isArray(data.items) && data.items.length ? data.items : lastItems;
+      const counts = ['high', 'medium', 'unknown', 'low']
+        .map((band) => [band, Number(summary[band] ?? items.filter((item) => item.result?.band === band).length)])
+        .filter(([, count]) => count > 0)
+        .map(([band, count]) => `${translate(`result.risk.${band}`)}=${count}`);
+      const scores = items.map((item) => Number(item.result?.score)).filter(Number.isFinite);
+      const score = scores.length ? Math.max(...scores) : null;
+      const outcome = score === null ? counts.join(' ') : `${counts.join(' ')} · ${translate('table.score')}=${score}`;
+      if (outcome) updateText('#decision-count', outcome);
+    }
+
     function updateText(selector, value) {
       const target = document.querySelector(selector);
       if (target) target.textContent = String(value);
@@ -40,7 +62,7 @@
       } else {
         delete target.dataset.statusPrefix;
       }
-      target.textContent = statusText(token, prefix);
+      renderStatusPhrase(target, token, prefix);
     }
 
     function renderClaimHonesty(data) {

@@ -173,3 +173,78 @@ def write_runtime_profile(
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return payload
+
+
+def activate_runtime_profile(
+    profile_path: Path | str,
+    *,
+    checkpoint_sha256: str | None = None,
+    model_card_path: str = "",
+    dataset_card_path: str = "",
+    license_accepted: bool = False,
+) -> dict[str, object]:
+    path = Path(profile_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"runtime profile not found: {path}")
+    payload: dict[str, object] = json.loads(path.read_text(encoding="utf-8"))
+    checkpoint = Path(str(payload.get("checkpoint") or ""))
+    if checkpoint_sha256 is not None:
+        payload["checkpoint_sha256"] = checkpoint_sha256
+    elif checkpoint.is_file():
+        from .checkpoint_cache import sha256_file
+
+        payload["checkpoint_sha256"] = sha256_file(checkpoint)
+    elif checkpoint.is_dir():
+        from .checkpoint_cache import sha256_file
+
+        import hashlib
+
+        dir_hasher = hashlib.sha256()
+        for file_path in sorted(checkpoint.rglob("*")):
+            if file_path.is_file() and not file_path.name.endswith((".pyc", ".pyo")):
+                rel = file_path.relative_to(checkpoint).as_posix()
+                dir_hasher.update(rel.encode("utf-8"))
+                dir_hasher.update(b"\x00")
+                dir_hasher.update(sha256_file(file_path).encode("utf-8"))
+                dir_hasher.update(b"\x00")
+        payload["checkpoint_sha256"] = dir_hasher.hexdigest()
+        payload["checkpoint_type"] = "directory"
+    if model_card_path:
+        payload["model_card_path"] = model_card_path
+    if dataset_card_path:
+        payload["dataset_card_path"] = dataset_card_path
+    if license_accepted:
+        payload["license_accepted"] = True
+        license_payload = payload.get("license")
+        if isinstance(license_payload, dict):
+            license_payload["verified"] = True
+    has_checkpoint = bool(payload.get("checkpoint_sha256"))
+    has_license = bool(payload.get("license_accepted")) or (
+        isinstance(payload.get("license"), dict) and bool(payload.get("license", {}).get("verified"))
+    )
+    if has_checkpoint and has_license:
+        payload["enabled"] = True
+        payload["profile_status"] = "available"
+        payload.pop("activation_blockers", None)
+        payload["validation"] = {
+            "status": "profile_ready",
+            "validated_at": "",
+            "dataset": "",
+            "metrics": {},
+            "requirements": [
+                "Run models --check-profile on local images.",
+                "Run benchmark on a labeled clean holdout.",
+                "Run benchmark or eval --robustness on transformed samples before increasing confidence claims.",
+            ],
+        }
+    else:
+        payload["enabled"] = False
+        payload["profile_status"] = "candidate"
+        blockers = []
+        if not has_checkpoint:
+            blockers.append("checkpoint_sha256_required")
+        if not has_license:
+            blockers.append("license_acceptance_required")
+        payload["activation_blockers"] = blockers
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return payload

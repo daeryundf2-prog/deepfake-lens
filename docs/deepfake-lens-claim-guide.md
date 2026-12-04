@@ -32,6 +32,13 @@ The current operator-facing release claim is narrower than the highest level voc
 - Provenance lane: unsupported, imported, or offline-fixture-only unless non-conflicting official positive and negative verifier evidence is configured. Missing provenance, watermark, or metadata is neutral.
 - Public benchmark farm output: replay/accounting/failure/cap/trend evidence only. Validation attempts are not detector performance uplift.
 
+The local workbench follows the same claim boundary in its decision cockpit.
+It asks whether media is a deepfake candidate, then separates the evidence
+source, media/video candidates, candidate or suspicion signals, analysis status,
+verification status, export draft, and report review state. The cockpit wording
+must preserve candidate-signal and expert-review language; it must not turn
+detector output into a final media identity or authenticity conclusion.
+
 Use these exact claim boundaries when writing reports or release notes:
 
 - sample-only can claim: the local pipeline executed on bounded samples

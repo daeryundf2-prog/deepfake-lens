@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import queue as queue_module
+import threading
+import time
+from multiprocessing.process import BaseProcess
 from pathlib import Path
+from typing import Final
 
 from .audio import DEFAULT_MAX_ANALYSIS_SECONDS
 from .core_media import _kind_for_path, analyze_file
@@ -10,6 +14,9 @@ from .core_models import DEFAULT_METADATA_BYTES, DEFAULT_TEXT_BYTES, ScanItem
 from .core_paths import _display_path
 from .core_serialization import _scan_item_from_json
 from .pixel import DEFAULT_PIXEL_MAX_SIDE
+
+DEFAULT_INTERRUPTIBLE_ANALYSIS_CEILING_SECONDS: Final = 3600.0
+CANCEL_POLL_SECONDS: Final = 0.05
 
 
 def _analyze_file_with_timeout(
@@ -25,9 +32,16 @@ def _analyze_file_with_timeout(
     model_path: Path | None,
     per_file_timeout_seconds: float | None,
     audio_max_analysis_seconds: float,
+    cancel_event: threading.Event | None = None,
 ) -> ScanItem:
-    if per_file_timeout_seconds is None:
-        return analyze_file(
+    if cancel_event is not None and cancel_event.is_set():
+        raise ScanCancelledError
+    if per_file_timeout_seconds is None and not _requires_process_isolation(
+        path,
+        pixel_mode=pixel_mode,
+        model_path=model_path,
+    ):
+        item = analyze_file(
             path,
             root=root,
             text_bytes=text_bytes,
@@ -39,7 +53,10 @@ def _analyze_file_with_timeout(
             model_path=model_path,
             audio_max_analysis_seconds=audio_max_analysis_seconds,
         )
-    if per_file_timeout_seconds <= 0:
+        if cancel_event is not None and cancel_event.is_set():
+            raise ScanCancelledError
+        return item
+    if per_file_timeout_seconds is not None and per_file_timeout_seconds <= 0:
         return _timeout_scan_item(path, root=root, timeout_seconds=per_file_timeout_seconds)
     return _analyze_file_in_process(
         path,
@@ -51,8 +68,13 @@ def _analyze_file_with_timeout(
         heatmaps=heatmaps,
         heatmap_dir=heatmap_dir,
         model_path=model_path,
-        timeout_seconds=per_file_timeout_seconds,
+        timeout_seconds=(
+            per_file_timeout_seconds
+            if per_file_timeout_seconds is not None
+            else DEFAULT_INTERRUPTIBLE_ANALYSIS_CEILING_SECONDS
+        ),
         audio_max_analysis_seconds=audio_max_analysis_seconds,
+        cancel_event=cancel_event,
     )
 
 
@@ -69,6 +91,7 @@ def _analyze_file_in_process(
     model_path: Path | None,
     timeout_seconds: float,
     audio_max_analysis_seconds: float,
+    cancel_event: threading.Event | None,
 ) -> ScanItem:
     context = mp.get_context("spawn")
     result_queue = context.Queue(maxsize=1)
@@ -86,13 +109,16 @@ def _analyze_file_in_process(
     }
     process = context.Process(target=_analyze_file_process_main, args=(config, result_queue))
     process.start()
-    process.join(timeout_seconds)
+    deadline = time.monotonic() + timeout_seconds
+    while process.is_alive() and time.monotonic() < deadline:
+        if cancel_event is not None and cancel_event.wait(
+            timeout=min(CANCEL_POLL_SECONDS, max(0.0, deadline - time.monotonic()))
+        ):
+            _terminate_process(process)
+            raise ScanCancelledError
+        process.join(min(CANCEL_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
     if process.is_alive():
-        process.terminate()
-        process.join(1.0)
-        if process.is_alive():
-            process.kill()
-            process.join(1.0)
+        _terminate_process(process)
         return _timeout_scan_item(path, root=root, timeout_seconds=timeout_seconds)
     try:
         payload = result_queue.get_nowait()
@@ -104,6 +130,27 @@ def _analyze_file_in_process(
     if payload.get("status") == "ok" and isinstance(item_payload, dict):
         return _scan_item_from_json(item_payload)
     return _failed_worker_item(path, root=root, error=str(payload.get("error") or "analysis worker failed"))
+
+
+class ScanCancelledError(RuntimeError):
+    pass
+
+
+def _requires_process_isolation(
+    path: Path,
+    *,
+    pixel_mode: str,
+    model_path: Path | None,
+) -> bool:
+    return _kind_for_path(path) in {"audio", "video"} or pixel_mode != "off" or model_path is not None
+
+
+def _terminate_process(process: BaseProcess) -> None:
+    process.terminate()
+    process.join(1.0)
+    if process.is_alive():
+        process.kill()
+        process.join(1.0)
 
 
 def _analyze_file_process_main(config: dict[str, object], result_queue) -> None:

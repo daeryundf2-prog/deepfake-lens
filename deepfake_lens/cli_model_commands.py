@@ -22,6 +22,22 @@ def dispatch_model_commands(args: argparse.Namespace, parsers: Mapping[str, argp
         print(json.dumps({"out": str(args.out), "md_out": str(args.md_out) if args.md_out else "", "version": payload["version"]}, ensure_ascii=False, indent=2))
         return 0
     if args.command == "models":
+        if getattr(args, "cache_status", False):
+            from .checkpoint_cache import build_cache_status
+            print(json.dumps(build_cache_status(), ensure_ascii=False, indent=2))
+            return 0
+        activate_profile_path = getattr(args, "activate_profile", None)
+        if activate_profile_path:
+            from .model_runtime_profiles import activate_runtime_profile
+            payload = activate_runtime_profile(activate_profile_path, license_accepted=getattr(args, "license_accepted", False))
+            print(json.dumps({"activated": payload.get("enabled", False), "profile_status": payload.get("profile_status"), "path": str(activate_profile_path), "blockers": payload.get("activation_blockers", [])}, ensure_ascii=False, indent=2))
+            return 0
+        activate_stack_path = getattr(args, "activate_stack", None)
+        if activate_stack_path:
+            from .model_stack_profiles import activate_model_stack_profile
+            payload = activate_model_stack_profile(activate_stack_path)
+            print(json.dumps({"active_member_count": payload.get("active_member_count", 0), "score_contribution_allowed": payload.get("score_contribution_allowed", False), "claim_ceiling": payload.get("claim_ceiling", "unsupported"), "path": str(activate_stack_path)}, ensure_ascii=False, indent=2))
+            return 0
         models_json_out = args.json_out or (args.out if not args.check_profile else None)
         models_check_out = args.check_out or (args.out if args.check_profile else None)
         if args.status:

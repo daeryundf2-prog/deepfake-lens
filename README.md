@@ -79,19 +79,28 @@ screenshots, console logs, layout JSON, and `cleanup-receipt.txt`. It exits
 nonzero when a required artifact is missing or when port/browser residue remains
 after cleanup.
 
+This headed GUI command exists in the current QA script, but T9 remains the
+task-owned evidence lane until its per-viewport artifacts are accepted. Treat
+the command as rerunnable local QA, not as stronger detector or release
+evidence.
+
 The workbench states remain conservative: `candidate-unvalidated`,
 `verification required`, `detector output requires expert review`,
 `export draft`, and `report not court-ready until reviewed`. This improves
 local reviewability and rerunnable QA; detector strength did not increase.
+The first-screen decision flow is: Evidence source -> Media / video candidates
+-> Candidate / suspicion signals -> Analysis status -> Verification status ->
+Export draft -> Report review state.
 
 The documentation gate is:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD" python -m unittest deepfake_lens.tests.test_docs_wave13 deepfake_lens.tests.test_release_hygiene_task16
-Run the project forbidden-claim scan from the active task or quality bundle and
-classify every hit before accepting docs/release wording.
 git status --short
 ```
+
+Run the project forbidden-claim scan from the active task or quality bundle and
+classify every hit before accepting docs/release wording.
 
 The unittest command proves the review docs and release-hygiene checks still
 load. The forbidden-claim scan is a triage step; each hit must be manually

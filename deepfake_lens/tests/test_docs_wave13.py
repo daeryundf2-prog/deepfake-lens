@@ -4,33 +4,17 @@ import tomllib
 import unittest
 from pathlib import Path
 
+from deepfake_lens.tests.claim_boundary_policy import TextSource
+from deepfake_lens.tests.claim_boundary_policy import positive_claim_hits
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
-_PUBLIC_FORBIDDEN_CLAIMS = (
-    "production-ready",
-    "court-certified",
-    "forensically proven",
-    "guaranteed integrity",
-    "automated court-grade",
-    "fully verified",
-    "deepfake proven",
-    "fake confirmed",
-    "authentic confirmed",
-    "legally admissible",
-    "commercial-grade",
-    "strong-local",
-    "external-verification-supported",
-    "L4",
-    "L4.5",
-    "법적 확정",
-    "딥페이크 확정",
-    "진위 확정",
-)
-
 
 class DocsWave13Test(unittest.TestCase):
-    def test_operator_docs_explain_claim_boundaries_and_local_network_boundary(self) -> None:
+    def test_operator_docs_explain_claim_boundaries_and_local_network_boundary(
+        self,
+    ) -> None:
         text = _read("docs/deepfake-lens-operator-guide.md")
 
         for phrase in (
@@ -42,7 +26,9 @@ class DocsWave13Test(unittest.TestCase):
         ):
             self.assertIn(phrase, text)
 
-    def test_support_matrix_lists_exact_lane_statuses_and_data_requirements(self) -> None:
+    def test_support_matrix_lists_exact_lane_statuses_and_data_requirements(
+        self,
+    ) -> None:
         text = _read("docs/deepfake-lens-support-matrix.md")
 
         for phrase in (
@@ -58,7 +44,9 @@ class DocsWave13Test(unittest.TestCase):
         ):
             self.assertIn(phrase, text)
 
-    def test_benchmark_runbook_covers_public_data_modes_and_conservative_wording(self) -> None:
+    def test_benchmark_runbook_covers_public_data_modes_and_conservative_wording(
+        self,
+    ) -> None:
         text = "\n".join(
             [
                 _read("docs/deepfake-lens-benchmark-reproduction-guide.md"),
@@ -83,7 +71,9 @@ class DocsWave13Test(unittest.TestCase):
         ):
             self.assertIn(phrase, text)
 
-    def test_docs_state_public_validation_supports_local_pilot_review_only(self) -> None:
+    def test_docs_state_public_validation_supports_local_pilot_review_only(
+        self,
+    ) -> None:
         text = " ".join(
             "\n".join(
                 [
@@ -118,7 +108,9 @@ class DocsWave13Test(unittest.TestCase):
         ):
             self.assertIn(phrase, text)
 
-    def test_public_docs_package_metadata_avoid_forbidden_certainty_claims(self) -> None:
+    def test_public_docs_package_metadata_avoid_forbidden_certainty_claims(
+        self,
+    ) -> None:
         text = "\n".join(
             [
                 _read("README.md"),
@@ -131,8 +123,12 @@ class DocsWave13Test(unittest.TestCase):
             ]
         )
 
-        for phrase in _PUBLIC_FORBIDDEN_CLAIMS:
-            self.assertNotIn(phrase, text)
+        self.assertEqual(
+            positive_claim_hits(
+                (TextSource(label="public-docs-package-metadata", text=text),)
+            ),
+            [],
+        )
 
     def test_package_metadata_uses_local_first_candidate_signal_wording(self) -> None:
         metadata = tomllib.loads(_read("pyproject.toml"))

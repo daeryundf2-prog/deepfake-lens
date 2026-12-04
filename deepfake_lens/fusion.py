@@ -16,7 +16,7 @@ from .json_types import float_value, int_value, object_value
 
 DEFAULT_FUSION_PROFILE = FusionProfile(
     version="fusion-profile-v1",
-    weights={"metadata": 0.35, "pixel": 0.25, "external_model": 0.3, "source": 0.1},
+    weights={"metadata": 0.25, "pixel": 0.20, "external_model": 0.25, "source": 0.10, "audio": 0.10, "video": 0.10},
     threshold=67,
 )
 
@@ -121,11 +121,19 @@ def component_scores(result: ClassificationResult) -> dict[str, int]:
         SourceConfidence.LOW: 35,
         SourceConfidence.UNKNOWN: 0,
     }[result.source_guess.confidence]
+    audio_score = 0
+    if result.audio_analysis:
+        audio_score = max(0, min(100, int_value(result.audio_analysis.get("score"), default=0)))
+    video_score = 0
+    if result.video_metadata:
+        video_score = max(0, min(100, int_value(result.video_metadata.get("deepfake_score"), default=0)))
     return {
         "metadata": max(0, min(100, metadata_score)),
         "pixel": max(0, min(100, pixel_score)),
         "external_model": max(0, min(100, model_score)),
         "source": source_score,
+        "audio": audio_score,
+        "video": video_score,
     }
 
 
@@ -149,9 +157,12 @@ def apply_fusion_to_result(result: ClassificationResult, profile: FusionProfile)
         band = RiskBand.MEDIUM
     else:
         band = RiskBand.LOW
-    signal = EvidenceSignal("융합 점수", f"metadata={components['metadata']}, pixel={components['pixel']}, external={components['external_model']}, source={components['source']}", score)
+    signal = EvidenceSignal("융합 점수", f"metadata={components['metadata']}, pixel={components['pixel']}, external={components['external_model']}, source={components['source']}, audio={components.get('audio', 0)}, video={components.get('video', 0)}", score)
+    why_flagged = [name for name, value in sorted(components.items(), key=lambda x: x[1], reverse=True) if value >= 35][:3]
     explanation = dict(result.explanation)
     explanation["fusion_policy"] = policy
+    explanation["fusion_why_flagged"] = why_flagged
+    explanation["fusion_components"] = components
     review_needed = fusion_review_needed(policy)
     return replace(
         result,

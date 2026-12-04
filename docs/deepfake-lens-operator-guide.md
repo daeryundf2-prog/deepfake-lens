@@ -49,7 +49,8 @@ Operational wording after the current implementation:
 - Treat the first-screen workbench as the case ledger: confirm the case identifier, evidence source authorization, local-first boundary, candidate-unvalidated rows, hash/check pending status, custody/audit notes pending status, verification required state, export draft state, and report-not-court-ready warning before sharing any artifact.
 - Detector output requires expert review. Candidate signals, model scores, pixel scores, source hints, and generated report drafts are analysis outputs, not final truth.
 - Confirm `security-check.json` passed before serving the web UI.
-- Keep web binding at `127.0.0.1` unless a separate local-network approval exists.
+- This pilot supports loopback only. LAN or remote serving has no override and requires a separate product and security design.
+- Treat multiprocessing as cancellation and crash lifecycle isolation only, not as a security sandbox. Workers retain the operator account's filesystem, environment, and network privileges.
 - Keep original media local. Do not upload case material to external services through this tool.
 - Record timeout and unsupported rows as limitations, not as clean negatives.
 - Use `status=sample_ready` only for sample/local evidence lanes. Use `status=ready` only when full benchmark and source-attribution gates pass.

@@ -16,16 +16,28 @@ classifiers = [
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Intended Audience :: Information Technology",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Topic :: Security",
 ]
-dependencies = ["Pillow>=10.0"]
+dependencies = ["Pillow>=12.3.0"]
 
 [project.optional-dependencies]
-image = ["Pillow>=10.0"]
+image = ["Pillow>=12.3.0"]
 dev = ["black>=24.0", "ruff>=0.8"]
+detector = [
+  "onnxruntime>=1.17",
+  "transformers>=4.40",
+  "torch>=2.2",
+  "torchaudio>=2.2",
+  "librosa>=0.10",
+  "soundfile>=0.12",
+  "huggingface_hub>=0.24",
+]
 
 [project.scripts]
 deepfake-lens = "deepfake_lens.cli:main"
