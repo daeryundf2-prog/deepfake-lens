@@ -67,7 +67,9 @@ def estimate_jpeg_quality(path: Path | str) -> float | None:
     table = tables.get(0) or next(iter(tables.values()), None)
     if not table or len(table) != 64:
         return None
-    observed = [int(v) for v in table]
+    # Pillow has already decoded the DQT into row-major order. Compare
+    # in the same zigzag order as _scaled_table.
+    observed = [int(table[i]) for i in _ZIGZAG]
     best_q, best_err = 0, float("inf")
     for q in range(1, 101):
         ref = _scaled_table(q)
