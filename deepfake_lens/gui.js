@@ -376,7 +376,6 @@
                     await new Promise(res => setTimeout(res, 1500));
                 }
                 if (!data || data.error) { toast('오류: ' + (data && data.error ? data.error : '스캔 결과 없음'), true); return; }
-                lastScanRoot = folderPath;
                 processResults(data);
                 toast(`분석 완료 — ${(data.items || []).length}개 파일`);
             } catch (error) {
@@ -422,7 +421,6 @@
                     if (data.thresholds) lastProvenance.thresholds = data.thresholds;
                     if (total > BATCH) startElapsed($('progress-text'), `업로드 분석 중… (${Math.min(i + BATCH, total)}/${total})`);
                 }
-                lastScanRoot = '';  // uploads are temp files; heatmaps unavailable
                 processResults({ items: allItems });
                 toast(`분석 완료 — ${allItems.length}개 파일`);
                 selectedFiles = [];
@@ -436,6 +434,7 @@
 
         /* ── results rendering ─────────────────────── */
         function processResults(data) {
+            lastScanRoot = data.scan_root || '';  // Uploaded files have no server-side original.
             results = (data.items || []).map(item => ({ item }));
             if (data.coverage) lastProvenance.coverage = data.coverage;
             if (data.thresholds) lastProvenance.thresholds = data.thresholds;
@@ -458,6 +457,7 @@
 
         function reportPayload(extra) {
             const out = {
+                scan_root: lastScanRoot,
                 items: results.map(r => r.item),
                 summary: lastProvenance.summary || {},
                 coverage: lastProvenance.coverage || {},
