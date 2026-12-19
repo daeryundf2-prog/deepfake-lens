@@ -903,6 +903,8 @@
         }
 
         function itemBand(entry) {
+            // Archive summaries carry the highest member band, not a separate finding.
+            if (entry.item.status !== 'analyzed') return 'other';
             const band = (entry.item.result || {}).band;
             return band === 'high' || band === 'medium' || band === 'low' ? band : 'other';
         }

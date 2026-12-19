@@ -873,6 +873,25 @@ class SummaryParityTest(unittest.TestCase):
             {"path": "big.iso", "status": "skipped"},
         ]
 
+    def test_report_counts_archive_members_once_and_preserves_skips(self):
+        rows = self._rows()
+        rows[1]["path"] = "files.zip::sus.png"
+        rows.append({"path": "files.zip", "kind": "archive", "status": "expanded",
+                     "result": {"band": "high", "score": 90}})
+        body = json.dumps({"items": rows}).encode()
+        with self.subTest(format="html"):
+            report = webapp_api._report_payload(body, "html")
+            self.assertIn(b"high=1, medium=0, unknown=0, low=1, unsupported/failed=3, duplicates=1, skipped=1", report)
+        with self.subTest(format="pdf"), patch("deepfake_lens.reports.write_forensic_pdf_report") as write:
+            webapp_api._report_payload(body, "pdf")
+            _, summary, items = write.call_args.args
+            self.assertEqual(len(items), len(rows))
+            self.assertEqual(summary.analyzed, 2)
+            self.assertEqual(summary.high, 1)
+            self.assertEqual(summary.unknown, 0)
+            self.assertEqual(summary.duplicates, 1)
+            self.assertEqual(summary.skipped, 1)
+
     def test_web_summary_matches_core_contract(self):
         from deepfake_lens.webapp_api import _summarize_records
         summary = _summarize_records(self._rows(), "test")

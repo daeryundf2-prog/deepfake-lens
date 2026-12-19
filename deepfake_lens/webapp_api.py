@@ -21,7 +21,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs
 
 from .vendor_weights import default_models_dir
-from .core import BatchScanSummary, DEFAULT_METADATA_BYTES, _scan_item_from_json, analyze_file, scan_directory, scan_to_json, summarize
+from .core import DEFAULT_METADATA_BYTES, _scan_item_from_json, analyze_file, scan_directory, scan_to_json, summarize
 from .datasets import is_negative_label, is_positive_label
 from .fusion import apply_fusion_to_items, load_fusion_profile
 from .reports import write_html_report
@@ -836,26 +836,7 @@ def _report_payload(body: bytes, format_override: str | None = None) -> bytes | 
             return None
         return None
 
-    analyzed = [item for item in items if item.result is not None]
-    bands = {"high": 0, "medium": 0, "low": 0, "unknown": 0}
-    for item in analyzed:
-        band = item.result.band.value if item.result else "unknown"
-        bands[band if band in bands else "unknown"] += 1
-    summary = BatchScanSummary(
-        total=len(items),
-        analyzed=len(analyzed),
-        high=bands["high"],
-        medium=bands["medium"],
-        low=bands["low"],
-        unknown=bands["unknown"],
-        unsupported_or_failed=len(items) - len(analyzed),
-        capped=False,
-        external_model_active=sum(
-            1
-            for item in analyzed
-            if item.result and item.result.model_analysis and item.result.model_analysis.available
-        ),
-    )
+    summary = summarize(items, capped=False)
     req_format = (format_override or data.get("format") or "html").lower()
     suffix = ".pdf" if req_format in ("pdf", "evidence", "evidence-statement") else ".html"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
