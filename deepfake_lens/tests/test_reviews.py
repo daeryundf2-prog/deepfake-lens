@@ -7,6 +7,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from deepfake_lens import api_server
 from deepfake_lens.reviews import ReviewStore, get_default_review_store
@@ -62,6 +63,26 @@ class ReviewStoreTest(unittest.TestCase):
         self.assertEqual(len(all_revs), 2)
         self.assertIn("a.png", all_revs)
         self.assertIn("b.png", all_revs)
+
+    def test_read_failure_does_not_replace_existing_reviews(self) -> None:
+        self.store.save_review("first.png", {"note": "keep"})
+        original = self.store_file.read_bytes()
+        reopened = ReviewStore(self.store_file)
+        with patch.object(Path, "read_text", side_effect=OSError("read failed")):
+            self.assertEqual(reopened.list_reviews(), {})
+            with self.assertRaises(OSError):
+                reopened.save_review("second.png", {"star": True})
+        self.assertEqual(self.store_file.read_bytes(), original)
+        self.assertEqual(reopened.list_reviews(), self.store.list_reviews())
+
+    def test_invalid_store_is_preserved(self) -> None:
+        for content in ('{"first.png":', '[]'):
+            with self.subTest(content=content):
+                self.store_file.write_text(content, encoding="utf-8")
+                self.assertEqual(self.store.list_reviews(), {})
+                with self.assertRaises(ValueError):
+                    self.store.save_review("second.png", {"star": True})
+                self.assertEqual(self.store_file.read_text(encoding="utf-8"), content)
 
 
 @unittest.skipUnless(HAVE_FASTAPI, "fastapi + httpx not installed")

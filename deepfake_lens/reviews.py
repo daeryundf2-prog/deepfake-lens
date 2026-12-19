@@ -25,21 +25,24 @@ class ReviewStore:
         self._lock = threading.Lock()
         self._cache: dict[str, dict[str, Any]] | None = None
 
-    def _load(self) -> dict[str, dict[str, Any]]:
+    def _load(self, *, for_update: bool = False) -> dict[str, dict[str, Any]]:
         if self._cache is not None:
             return self._cache
-        if not self.storage_path.is_file():
-            self._cache = {}
-            return self._cache
         try:
-            content = self.storage_path.read_text(encoding="utf-8")
-            data = json.loads(content)
-            if isinstance(data, dict):
-                self._cache = data
-            else:
-                self._cache = {}
-        except (OSError, json.JSONDecodeError):
-            self._cache = {}
+            data = json.loads(self.storage_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or not all(isinstance(entry, dict) for entry in data.values()):
+                raise ValueError("Invalid review store")
+        except FileNotFoundError:
+            if not for_update:
+                return {}
+            data = {}
+        except (OSError, ValueError):
+            # Reads can show an empty list, but never cache that fallback
+            # or use it as the basis for overwriting existing reviews.
+            if for_update:
+                raise
+            return {}
+        self._cache = data
         return self._cache
 
     def _persist(self) -> None:
@@ -72,7 +75,7 @@ class ReviewStore:
         key = str(artifact_id).strip()
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
-            store = self._load()
+            store = self._load(for_update=True)
             existing = store.get(key, {})
             entry = {
                 "artifact_id": key,
@@ -96,7 +99,7 @@ class ReviewStore:
         """Delete review entry for artifact_id."""
         key = str(artifact_id).strip()
         with self._lock:
-            store = self._load()
+            store = self._load(for_update=True)
             if key in store:
                 del store[key]
                 self._persist()
