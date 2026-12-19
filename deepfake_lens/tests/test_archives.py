@@ -147,9 +147,14 @@ class ScanIntegrationTests(unittest.TestCase):
         for dest in destinations:
             dest.mkdir()
 
+        # Directory iteration order varies, so either ZIP can be second.
+        failed_name = None
+
         def fail_second_extraction(path, dest):
+            nonlocal failed_name
             extraction = extract_archive(path, dest)
             if dest == destinations[1].resolve():
+                failed_name = path.name
                 raise RuntimeError("preparation failed")
             return extraction
 
@@ -161,11 +166,12 @@ class ScanIntegrationTests(unittest.TestCase):
         self.assertTrue(all(not dest.exists() for dest in destinations))
         self.assertTrue(all((self.tmp / name).is_file() for name in ("a.zip", "b.zip")))
         # The failed archive surfaces as a non-clean row, never low.
-        b_rows = [i for i in items if i.path.startswith("b.zip")]
-        self.assertTrue(b_rows)
+        self.assertIsNotNone(failed_name)
+        failed_rows = [i for i in items if i.path.startswith(failed_name)]
+        self.assertTrue(failed_rows)
         self.assertTrue(all(
             (i.result is None) or (i.result.band.value != "low")
-            for i in b_rows
+            for i in failed_rows
         ))
 
     def test_scan_temp_dirs_cleaned_on_analysis_failure(self):

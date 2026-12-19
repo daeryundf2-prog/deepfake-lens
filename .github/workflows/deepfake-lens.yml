@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Fork PRs may need maintainer approval before any checks appear.
+    types: [opened, synchronize, reopened]
   schedule:
     # Weekly registry/doc link check, Mondays 03:00 UTC.
     - cron: "0 3 * * 1"
