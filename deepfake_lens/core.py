@@ -313,7 +313,7 @@ def _scan_specs(
         # Archive members live in a temp dir with unstable paths — caching
         # them would both miss every scan and bloat the cache file.
         key = None
-        if display is None:
+        if display is None and cache is not None:
             key = _cache_key(
                 path,
                 root=root,

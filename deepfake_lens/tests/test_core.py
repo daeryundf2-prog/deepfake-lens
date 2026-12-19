@@ -245,6 +245,29 @@ class DeepfakeLensCoreTest(unittest.TestCase):
             self.assertIn("summary", web_payload)
             self.assertEqual(web_payload["summary"]["total"], 2)
 
+    def test_shared_scan_cache_isolates_different_roots(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "one", Path(tmp) / "two"
+            cache = Path(tmp) / "cache.json"
+            for folder, text in (
+                (first, "As an AI language model, I can provide a balanced approach."),
+                (second, "The cafe opens on Tuesdays. Doors open at 5."),
+            ):
+                folder.mkdir()
+                note = folder / "note.txt"
+                note.write_text(text.ljust(100), encoding="utf-8")
+                os.utime(note, (1650000000, 1650000000))
+
+            _, original = scan_directory(first, cache_path=cache)
+            _, expected = scan_directory(second)
+            self.assertNotEqual(original[0].result.score, expected[0].result.score)
+            summary, actual = scan_directory(second, cache_path=cache)
+            self.assertEqual(actual[0].result.score, expected[0].result.score)
+            self.assertEqual(summary.cached, 0)
+            self.assertEqual(scan_directory(second, cache_path=cache)[0].cached, 1)
+
     def test_cancelled_scan_still_flushes_cache(self) -> None:
         """A cancelled scan must keep completed results in the cache.
 
