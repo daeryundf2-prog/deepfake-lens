@@ -247,7 +247,7 @@ def _score_dataset(
     _, records = discover_dataset(root_path, max_files=max_files)
     labeled = [record for record in records if is_positive_label(record.label) or is_negative_label(record.label)]
     train_records = [record for record in labeled if record.split == "train"]
-    if any(record.split == "train" for record in labeled):
+    if any(record.split != "unspecified" for record in labeled):
         used_records = train_records
         scope: dict[str, object] = {
             "records_used": len(used_records),

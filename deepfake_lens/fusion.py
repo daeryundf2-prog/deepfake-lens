@@ -59,10 +59,11 @@ def calibrate_fusion_profile(
 ) -> dict[str, object]:
     root_path = Path(root)
     summary, records = discover_dataset(root_path, max_files=max_files)
+    has_splits = any(record.split != "unspecified" for record in records if record.label != "unknown")
     rows = []
     scores: list[tuple[int, bool]] = []
     for record in records:
-        if record.label == "unknown":
+        if record.label == "unknown" or (has_splits and record.split != "train"):
             continue
         item = analyze_file(Path(record.path), root=root_path, pixel_mode=pixel_mode, model_path=model_path)
         if not item.result:
