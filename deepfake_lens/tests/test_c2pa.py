@@ -11,6 +11,8 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from deepfake_lens.c2pa import (
     MetadataForensicAnalysis,
@@ -149,6 +151,57 @@ class MetadataForensicAnalysisTest(unittest.TestCase):
         self.assertIn("signed", data)
 
 
+class C2paStatusTest(unittest.TestCase):
+    def test_reader_error_is_not_absence(self) -> None:
+        path = C2PA_FIXTURES / "signed-c2pa.png"
+        sdk = SimpleNamespace(Reader=Mock(side_effect=OSError("reader failed")))
+        with patch.dict("sys.modules", {"c2pa": sdk}):
+            summary = validate_c2pa_manifest(path)
+            analysis = analyze_metadata_forensic(path)
+        self.assertEqual(summary["status"], "unavailable")
+        self.assertFalse(summary["present"])
+        self.assertEqual(analysis.band, "unknown")
+        self.assertIn("reader failed", analysis.verdict)
+        self.assertNotIn("출처 표준 메타데이터가 발견되지 않았습니다.", analysis.limitations)
+
+    def test_validation_error_preserves_presence_and_cause(self) -> None:
+        reader = Mock()
+        reader.get_validation_state.side_effect = RuntimeError("validation failed")
+        sdk = SimpleNamespace(Reader=Mock(return_value=reader))
+        with patch.dict("sys.modules", {"c2pa": sdk}):
+            analysis = analyze_metadata_forensic(C2PA_FIXTURES / "signed-c2pa.png")
+        self.assertTrue(analysis.has_c2pa)
+        self.assertEqual(analysis.provenance_records[0].details["status"], "unavailable")
+        self.assertTrue(any("validation failed" in note for note in analysis.limitations))
+        reader.close.assert_called_once()
+
+    def test_valid_state_is_case_insensitive(self) -> None:
+        reader = Mock()
+        sdk = SimpleNamespace(Reader=Mock(return_value=reader))
+        with patch.dict("sys.modules", {"c2pa": sdk}):
+            for state in ("Valid", "valid"):
+                reader.get_validation_state.return_value = state
+                summary = validate_c2pa_manifest("synthetic.png")
+                self.assertEqual(summary["status"], "valid")
+                self.assertEqual(summary["state"], state)
+
+    def test_valid_manifest_with_untrusted_signer_is_not_fully_verified(self) -> None:
+        from deepfake_lens.enhanced_forensics import analyze_forensic
+
+        reader = Mock()
+        reader.get_validation_state.return_value = "Valid"
+        reader.get_validation_results.return_value = {
+            "activeManifest": {"failure": [{"code": "signingCredential.untrusted"}]},
+        }
+        path = C2PA_FIXTURES / "signed-c2pa.png"
+        with patch.dict("sys.modules", {"c2pa": SimpleNamespace(Reader=lambda _: reader)}):
+            analysis = analyze_metadata_forensic(path)
+            report = analyze_forensic(path)
+        self.assertIn("C2PA 매니페스트 검증 미완료", [signal.title for signal in analysis.signals])
+        evidence = next(e for e in report.evidences if e.evidence_type == "c2pa_manifest")
+        self.assertEqual(evidence.confidence, 0.5)
+
+
 class C2paSdkValidationTest(unittest.TestCase):
     """Real manifest validation via the official SDK (needs the extra).
 
@@ -183,14 +236,11 @@ class C2paSdkValidationTest(unittest.TestCase):
 
     @unittest.skipUnless(_has_c2pa_sdk(), "c2pa-python not installed")
     def test_unsigned_image_reports_absent_manifest(self) -> None:
-        import tempfile
-
-        with tempfile.TemporaryDirectory() as tmp:
-            plain = Path(tmp) / "plain.png"
-            plain.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
-            summary = validate_c2pa_manifest(plain)
-            self.assertIsNotNone(summary)
-            self.assertFalse(summary["present"])
+        plain = REPO_ROOT / "fixtures" / "benchmark" / "ai-like-gradient.png"
+        summary = validate_c2pa_manifest(plain)
+        self.assertIsNotNone(summary)
+        self.assertFalse(summary["present"])
+        self.assertEqual(summary["status"], "absent")
 
     @unittest.skipUnless(_has_c2pa_sdk(), "c2pa-python not installed")
     def test_untrusted_signer_is_reported_not_fabricated(self) -> None:

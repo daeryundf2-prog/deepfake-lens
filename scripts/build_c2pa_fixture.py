@@ -126,6 +126,10 @@ def sign_png(png_path: Path, out_path: Path, ca_pem: str, leaf_pem: str, key_pem
         "assertions": [],
     }
     builder = c2pa.Builder(json.dumps(manifest))
+    # The gradient is generated locally. Recent SDKs require its creation
+    # action and source type before they can sign this test manifest.
+    if hasattr(builder, "set_intent"):
+        builder.set_intent(c2pa.C2paBuilderIntent.CREATE, c2pa.C2paDigitalSourceType.ALGORITHMIC_MEDIA)
     builder.sign_file(png_path, out_path, signer=signer)
 
 

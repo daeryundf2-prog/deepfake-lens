@@ -245,7 +245,7 @@ def _evidence_from_record(record: ProvenanceRecord) -> ForensicEvidence:
     }
     if record.standard == "C2PA":
         if record.details.get("present"):
-            if str(record.details.get("state", "")).lower() == "valid":
+            if record.details.get("status") == "valid" and not record.details.get("failure_codes"):
                 return ForensicEvidence(
                     evidence_type="c2pa_manifest",
                     description="C2PA 매니페스트가 공식 SDK로 검증되었습니다.",
