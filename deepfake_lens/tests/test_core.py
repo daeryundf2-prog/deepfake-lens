@@ -563,6 +563,26 @@ class ImageExtensionDimensionsTest(unittest.TestCase):
 class DeepSignalsTest(unittest.TestCase):
     """Opt-in deep layers must merge signals without breaking the base path."""
 
+    def test_verdict_tracks_the_merged_risk_band(self) -> None:
+        from deepfake_lens.core import EvidenceSignal, _merge_deep_signals
+
+        base = analyze_image_metadata({}, dimensions=(512, 512))
+        self.assertEqual(base.band, RiskBand.LOW)
+        for weights, expected in (
+            ((25,), RiskBand.LOW),
+            ((26,), RiskBand.MEDIUM),
+            ((30, 25, 3), RiskBand.HIGH),
+        ):
+            with self.subTest(weights=weights):
+                signals = [EvidenceSignal("심층 신호", "합성 자료", w) for w in weights]
+                merged = _merge_deep_signals(base, (signals, []))
+                self.assertEqual(merged.band, expected)
+                if expected == base.band:
+                    self.assertEqual(merged.verdict, base.verdict)
+                else:
+                    self.assertIn(merged.band_label, merged.verdict)
+                    self.assertNotIn("적습니다", merged.verdict)
+
     def test_deep_signals_merges_layers(self) -> None:
         from deepfake_lens.core import _merge_deep_signals, _build_result, EvidenceSignal, SourceGuess, SourceConfidence, RISK_LABELS, RiskBand
 
