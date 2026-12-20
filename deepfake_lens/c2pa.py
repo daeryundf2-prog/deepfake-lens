@@ -237,7 +237,9 @@ def validate_c2pa_manifest(path: Path | str) -> dict[str, object] | None:
     - ``valid`` / ``invalid``: the SDK read a manifest and completed
       validation. Non-``"valid"`` states usually mean the signer is not in
       the trust store rather than proof of tampering.
-    - ``absent``: the SDK explicitly reported ManifestNotFound.
+    - ``absent``: the SDK explicitly reported ManifestNotFound, or
+      NotSupported (a format such as BMP, MKV or HWP that it reads no
+      manifest from).
     - ``unavailable``: the SDK failed while opening or validating the asset.
 
     ``present`` remains as the boolean shorthand for "a manifest was read".
@@ -249,8 +251,13 @@ def validate_c2pa_manifest(path: Path | str) -> dict[str, object] | None:
     try:
         reader = c2pa.Reader(str(Path(path)))
     except Exception as exc:
-        missing = getattr(getattr(c2pa, "C2paError", None), "ManifestNotFound", None)
-        status = "absent" if isinstance(missing, type) and isinstance(exc, missing) else "unavailable"
+        sdk_errors = getattr(c2pa, "C2paError", None)
+        no_manifest = tuple(
+            kind
+            for kind in (getattr(sdk_errors, "ManifestNotFound", None), getattr(sdk_errors, "NotSupported", None))
+            if isinstance(kind, type)
+        )
+        status = "absent" if no_manifest and isinstance(exc, no_manifest) else "unavailable"
         return {"present": False, "status": status, "error": str(exc)}
     try:
         state = str(reader.get_validation_state())

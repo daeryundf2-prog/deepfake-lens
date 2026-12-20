@@ -201,6 +201,36 @@ class C2paStatusTest(unittest.TestCase):
         evidence = next(e for e in report.evidences if e.evidence_type == "c2pa_manifest")
         self.assertEqual(evidence.confidence, 0.5)
 
+    def test_unsupported_format_is_not_an_sdk_failure(self) -> None:
+        # The SDK raises NotSupported for formats that cannot carry a
+        # manifest it reads (BMP, MKV, HWP, TXT ...). That is "no manifest",
+        # not a failed validation that should turn the file "unknown".
+        class C2paError(Exception):
+            pass
+
+        class NotSupported(C2paError):
+            pass
+
+        class ManifestNotFound(C2paError):
+            pass
+
+        C2paError.NotSupported = NotSupported  # type: ignore[attr-defined]
+        C2paError.ManifestNotFound = ManifestNotFound  # type: ignore[attr-defined]
+        sdk = SimpleNamespace(
+            C2paError=C2paError,
+            Reader=Mock(side_effect=NotSupported("NotSupported: type is unsupported")),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "note.txt"
+            path.write_text("synthetic text", encoding="utf-8")
+            with patch.dict("sys.modules", {"c2pa": sdk}):
+                summary = validate_c2pa_manifest(path)
+                analysis = analyze_metadata_forensic(path)
+        self.assertEqual(summary["status"], "absent")
+        self.assertNotEqual(analysis.band, "unknown")
+        self.assertIn("출처 표준 메타데이터가 발견되지 않았습니다.", analysis.limitations)
+        self.assertFalse(any("SDK 오류" in note for note in analysis.limitations))
+
 
 class C2paSdkValidationTest(unittest.TestCase):
     """Real manifest validation via the official SDK (needs the extra).
@@ -241,6 +271,21 @@ class C2paSdkValidationTest(unittest.TestCase):
         self.assertIsNotNone(summary)
         self.assertFalse(summary["present"])
         self.assertEqual(summary["status"], "absent")
+
+    @unittest.skipUnless(_has_c2pa_sdk(), "c2pa-python not installed")
+    def test_unsupported_image_format_reports_absent_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bmp = Path(tmp) / "plain.bmp"
+            # 1x1 24-bit BMP: the SDK does not read C2PA from BMP at all.
+            pixel_row = b"\x00\x00\xff\x00"
+            header = b"BM" + (54 + len(pixel_row)).to_bytes(4, "little") + bytes(4) + (54).to_bytes(4, "little")
+            info = (40).to_bytes(4, "little") + (1).to_bytes(4, "little") * 2 + (1).to_bytes(2, "little") \
+                + (24).to_bytes(2, "little") + bytes(24)
+            bmp.write_bytes(header + info + pixel_row)
+            summary = validate_c2pa_manifest(bmp)
+            analysis = analyze_metadata_forensic(bmp)
+        self.assertEqual(summary["status"], "absent")
+        self.assertNotEqual(analysis.band, "unknown")
 
     @unittest.skipUnless(_has_c2pa_sdk(), "c2pa-python not installed")
     def test_untrusted_signer_is_reported_not_fabricated(self) -> None:
