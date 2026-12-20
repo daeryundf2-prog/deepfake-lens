@@ -19,7 +19,7 @@ import time
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .core import BatchScanSummary, ScanItem
 
@@ -162,6 +162,7 @@ def build_evidence_statement(
     center: str = "디지털포렌식 감정센터",
     thresholds: object | None = None,
     coverage: dict[str, object] | None = None,
+    resolve_path: Callable[[str], Path | None] | None = None,
 ) -> EvidenceStatement:
     """Build an EvidenceStatement from analyzed scan items."""
     entries: list[EvidenceStatementEntry] = []
@@ -173,7 +174,8 @@ def build_evidence_statement(
         band_value = res.band.value if res else "unknown"
         band = res.band_label if res else (item.status or "판단 불가")
         signals = res.signals if res else []
-        file_sha256 = _compute_sha256(item.path)
+        original = resolve_path(item.path) if resolve_path is not None else item.path
+        file_sha256 = _compute_sha256(original) if original is not None else None
 
         exhibit_no = f"{exhibit_prefix}{idx}호증"
         doc_name = f"디지털 증거 파일 ({Path(item.path).name}) 및 AI 스크리닝 데이터"

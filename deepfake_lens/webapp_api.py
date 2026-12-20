@@ -125,7 +125,7 @@ def _scan_payload(query: str, *, default_folder: Path | None, should_stop: Calla
         if fusion_profile:
             items = apply_fusion_to_items(items, fusion_profile)
             summary = summarize(items, capped=summary.capped, cached=summary.cached)
-        return scan_to_json(summary, items)
+        return {**scan_to_json(summary, items), "scan_root": str(folder.resolve())}
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
 
@@ -810,27 +810,31 @@ def _report_payload(body: bytes, format_override: str | None = None) -> bytes | 
     if not items:
         return {"error": "items array is required"}
 
-    # Report hashing reads item.path from disk — confine those reads to the
-    # registered scan roots so a crafted payload cannot probe host files.
-    # Scan rows carry relative paths, so they are resolved against the
-    # registered roots first; an unresolved or escaping path stays unread.
-    read_roots_registered = bool(_READ_ROOTS)
-    def _resolve_item_path(path_text: str) -> Path | None:
-        p = Path(path_text).expanduser()
-        candidates = [p] if p.is_absolute() else [root / p for root in _READ_ROOTS]
-        for cand in candidates:
-            try:
-                resolved = cand.resolve()
-            except OSError:
-                continue
-            if resolved.is_file() and any(_is_within(resolved, r) for r in _READ_ROOTS):
-                return resolved
-        return None
+    # Bind relative paths to the originating scan. Uploads have no local
+    # original, and older payloads without scan_root need an unambiguous root.
+    with _READ_ROOTS_LOCK:
+        roots = set(_READ_ROOTS)
+    posted_summary = data.get("summary")
+    if isinstance(posted_summary, dict) and posted_summary.get("source") == "upload":
+        roots.clear()
+    elif "scan_root" in data:
+        roots = {root for root in roots if str(root) == data["scan_root"]}
 
-    def _path_allowed(path_text: str) -> bool:
-        if not read_roots_registered:
-            return True  # standalone GUI-less use — same trust as the CLI
-        return _resolve_item_path(path_text) is not None
+    def _resolve_item_path(path_text: str) -> Path | None:
+        if not roots or "::" in path_text:
+            return None
+        path = Path(path_text)
+        if not path.is_absolute():
+            if len(roots) != 1:
+                return None
+            path = next(iter(roots)) / path
+        try:
+            resolved = path.resolve()
+            if any(_is_within(resolved, root) for root in roots) and resolved.is_file():
+                return resolved
+        except (OSError, RuntimeError, ValueError):
+            return None
+        return None
 
     analyzed = [item for item in items if item.result is not None]
     bands = {"high": 0, "medium": 0, "low": 0, "unknown": 0}
@@ -872,6 +876,7 @@ def _report_payload(body: bytes, format_override: str | None = None) -> bytes | 
                     center=str(data.get("center") or "디지털포렌식 감정센터"),
                     thresholds=thresholds,
                     coverage=coverage,
+                    resolve_path=_resolve_item_path,
                 )
                 write_evidence_statement_pdf(tmp_path, stmt)
             except RuntimeError as exc:
@@ -884,8 +889,7 @@ def _report_payload(body: bytes, format_override: str | None = None) -> bytes | 
                 exhibit_no=exhibit_no,
                 thresholds=thresholds,
                 coverage=coverage,
-                resolve_path=_resolve_item_path if read_roots_registered else None,
-                allow_path=_path_allowed,
+                resolve_path=_resolve_item_path,
             )
         else:
             write_html_report(tmp_path, summary, items, thresholds=thresholds)

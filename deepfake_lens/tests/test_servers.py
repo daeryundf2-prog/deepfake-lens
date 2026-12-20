@@ -798,6 +798,62 @@ class PreviewPayloadTest(unittest.TestCase):
             self.assertEqual(status, 403)
 
 
+class ReportEvidencePathTest(unittest.TestCase):
+    def setUp(self) -> None:
+        import tempfile
+
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(patch.object(webapp_api, "_READ_ROOTS", set()))
+
+    def _assert_report_hash(self, payload, expected):
+        from deepfake_lens.reports import _evidence_sha256
+
+        # Exercise the PDF writer's actual hashing step without requiring PyMuPDF.
+        body = json.dumps(payload).encode()
+        with patch("deepfake_lens.reports.write_forensic_pdf_report") as write:
+            webapp_api._report_payload(body, "pdf")
+        _, _, items = write.call_args.args
+        options = write.call_args.kwargs
+        digest = _evidence_sha256(items[0].path, options.get("allow_path"), options.get("resolve_path"))
+        with self.subTest(format="pdf"):
+            self.assertEqual(digest, expected)
+        with patch("deepfake_lens.evidence_statement.write_evidence_statement_pdf") as statement:
+            webapp_api._report_payload(body, "evidence")
+        with self.subTest(format="evidence"):
+            self.assertEqual(statement.call_args.args[1].entries[0].sha256, expected or "")
+
+    def test_same_name_in_two_scans_uses_each_scans_own_bytes(self):
+        import hashlib
+        from urllib.parse import urlencode
+
+        scans = []
+        for name in ("one", "two"):
+            folder = self.root / name
+            folder.mkdir()
+            content = f"synthetic sample {name}".encode()
+            (folder / "sample.txt").write_bytes(content)
+            query = urlencode({"folder": folder, "no_default_engine": "true"})
+            scans.append((_scan_payload(query, default_folder=None), hashlib.sha256(content).hexdigest()))
+        for payload, expected in scans:
+            self._assert_report_hash(payload, expected)
+
+        legacy = {"items": scans[0][0]["items"]}
+        self._assert_report_hash(legacy, None)
+        (self.root / "one" / "sample.txt").unlink()
+        self._assert_report_hash(scans[0][0], None)
+
+    def test_upload_never_reuses_a_registered_file_by_name(self):
+        import hashlib
+
+        webapp_api._register_read_root(self.root)
+        (self.root / "sample.txt").write_bytes(b"local")
+        legacy = {"items": [{"path": "sample.txt", "status": "analyzed"}]}
+        self._assert_report_hash(legacy, hashlib.sha256(b"local").hexdigest())
+        self._assert_report_hash(dict(legacy, scan_root=""), None)
+        self._assert_report_hash(dict(legacy, summary={"source": "upload"}), None)
+        self._assert_report_hash(dict(legacy, scan_root=str(self.root / "missing")), None)
+
+
 class SummaryParityTest(unittest.TestCase):
     """core.summarize() and webapp_api._summarize_records() must agree —
     the same rows seen through CLI, upload, or report must report the same
