@@ -21,7 +21,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs
 
 from .vendor_weights import default_models_dir
-from .core import BatchScanSummary, DEFAULT_METADATA_BYTES, _scan_item_from_json, analyze_file, scan_directory, scan_to_json, summarize
+from .core import DEFAULT_METADATA_BYTES, _scan_item_from_json, analyze_file, scan_directory, scan_to_json, summarize
 from .datasets import is_negative_label, is_positive_label
 from .fusion import apply_fusion_to_items, load_fusion_profile
 from .reports import write_html_report
@@ -125,7 +125,7 @@ def _scan_payload(query: str, *, default_folder: Path | None, should_stop: Calla
         if fusion_profile:
             items = apply_fusion_to_items(items, fusion_profile)
             summary = summarize(items, capped=summary.capped, cached=summary.cached)
-        return scan_to_json(summary, items)
+        return {**scan_to_json(summary, items), "scan_root": str(folder.resolve())}
     except (OSError, ValueError) as exc:
         return {"error": str(exc)}
 
@@ -810,48 +810,33 @@ def _report_payload(body: bytes, format_override: str | None = None) -> bytes | 
     if not items:
         return {"error": "items array is required"}
 
-    # Report hashing reads item.path from disk — confine those reads to the
-    # registered scan roots so a crafted payload cannot probe host files.
-    # Scan rows carry relative paths, so they are resolved against the
-    # registered roots first; an unresolved or escaping path stays unread.
-    read_roots_registered = bool(_READ_ROOTS)
+    # Bind relative paths to the originating scan. Uploads have no local
+    # original, and older payloads without scan_root need an unambiguous root.
+    with _READ_ROOTS_LOCK:
+        roots = set(_READ_ROOTS)
+    posted_summary = data.get("summary")
+    if isinstance(posted_summary, dict) and posted_summary.get("source") == "upload":
+        roots.clear()
+    elif "scan_root" in data:
+        roots = {root for root in roots if str(root) == data["scan_root"]}
+
     def _resolve_item_path(path_text: str) -> Path | None:
-        p = Path(path_text).expanduser()
-        candidates = [p] if p.is_absolute() else [root / p for root in _READ_ROOTS]
-        for cand in candidates:
-            try:
-                resolved = cand.resolve()
-            except OSError:
-                continue
-            if resolved.is_file() and any(_is_within(resolved, r) for r in _READ_ROOTS):
+        if not roots or "::" in path_text:
+            return None
+        path = Path(path_text)
+        if not path.is_absolute():
+            if len(roots) != 1:
+                return None
+            path = next(iter(roots)) / path
+        try:
+            resolved = path.resolve()
+            if any(_is_within(resolved, root) for root in roots) and resolved.is_file():
                 return resolved
+        except (OSError, RuntimeError, ValueError):
+            return None
         return None
 
-    def _path_allowed(path_text: str) -> bool:
-        if not read_roots_registered:
-            return True  # standalone GUI-less use — same trust as the CLI
-        return _resolve_item_path(path_text) is not None
-
-    analyzed = [item for item in items if item.result is not None]
-    bands = {"high": 0, "medium": 0, "low": 0, "unknown": 0}
-    for item in analyzed:
-        band = item.result.band.value if item.result else "unknown"
-        bands[band if band in bands else "unknown"] += 1
-    summary = BatchScanSummary(
-        total=len(items),
-        analyzed=len(analyzed),
-        high=bands["high"],
-        medium=bands["medium"],
-        low=bands["low"],
-        unknown=bands["unknown"],
-        unsupported_or_failed=len(items) - len(analyzed),
-        capped=False,
-        external_model_active=sum(
-            1
-            for item in analyzed
-            if item.result and item.result.model_analysis and item.result.model_analysis.available
-        ),
-    )
+    summary = summarize(items, capped=False)
     req_format = (format_override or data.get("format") or "html").lower()
     suffix = ".pdf" if req_format in ("pdf", "evidence", "evidence-statement") else ".html"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -872,6 +857,7 @@ def _report_payload(body: bytes, format_override: str | None = None) -> bytes | 
                     center=str(data.get("center") or "디지털포렌식 감정센터"),
                     thresholds=thresholds,
                     coverage=coverage,
+                    resolve_path=_resolve_item_path,
                 )
                 write_evidence_statement_pdf(tmp_path, stmt)
             except RuntimeError as exc:
@@ -884,8 +870,7 @@ def _report_payload(body: bytes, format_override: str | None = None) -> bytes | 
                 exhibit_no=exhibit_no,
                 thresholds=thresholds,
                 coverage=coverage,
-                resolve_path=_resolve_item_path if read_roots_registered else None,
-                allow_path=_path_allowed,
+                resolve_path=_resolve_item_path,
             )
         else:
             write_html_report(tmp_path, summary, items, thresholds=thresholds)

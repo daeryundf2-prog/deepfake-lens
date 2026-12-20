@@ -245,6 +245,29 @@ class DeepfakeLensCoreTest(unittest.TestCase):
             self.assertIn("summary", web_payload)
             self.assertEqual(web_payload["summary"]["total"], 2)
 
+    def test_shared_scan_cache_isolates_different_roots(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            first, second = Path(tmp) / "one", Path(tmp) / "two"
+            cache = Path(tmp) / "cache.json"
+            for folder, text in (
+                (first, "As an AI language model, I can provide a balanced approach."),
+                (second, "The cafe opens on Tuesdays. Doors open at 5."),
+            ):
+                folder.mkdir()
+                note = folder / "note.txt"
+                note.write_text(text.ljust(100), encoding="utf-8")
+                os.utime(note, (1650000000, 1650000000))
+
+            _, original = scan_directory(first, cache_path=cache)
+            _, expected = scan_directory(second)
+            self.assertNotEqual(original[0].result.score, expected[0].result.score)
+            summary, actual = scan_directory(second, cache_path=cache)
+            self.assertEqual(actual[0].result.score, expected[0].result.score)
+            self.assertEqual(summary.cached, 0)
+            self.assertEqual(scan_directory(second, cache_path=cache)[0].cached, 1)
+
     def test_cancelled_scan_still_flushes_cache(self) -> None:
         """A cancelled scan must keep completed results in the cache.
 
@@ -539,6 +562,26 @@ class ImageExtensionDimensionsTest(unittest.TestCase):
 
 class DeepSignalsTest(unittest.TestCase):
     """Opt-in deep layers must merge signals without breaking the base path."""
+
+    def test_verdict_tracks_the_merged_risk_band(self) -> None:
+        from deepfake_lens.core import EvidenceSignal, _merge_deep_signals
+
+        base = analyze_image_metadata({}, dimensions=(512, 512))
+        self.assertEqual(base.band, RiskBand.LOW)
+        for weights, expected in (
+            ((25,), RiskBand.LOW),
+            ((26,), RiskBand.MEDIUM),
+            ((30, 25, 3), RiskBand.HIGH),
+        ):
+            with self.subTest(weights=weights):
+                signals = [EvidenceSignal("심층 신호", "합성 자료", w) for w in weights]
+                merged = _merge_deep_signals(base, (signals, []))
+                self.assertEqual(merged.band, expected)
+                if expected == base.band:
+                    self.assertEqual(merged.verdict, base.verdict)
+                else:
+                    self.assertIn(merged.band_label, merged.verdict)
+                    self.assertNotIn("적습니다", merged.verdict)
 
     def test_deep_signals_merges_layers(self) -> None:
         from deepfake_lens.core import _merge_deep_signals, _build_result, EvidenceSignal, SourceGuess, SourceConfidence, RISK_LABELS, RiskBand

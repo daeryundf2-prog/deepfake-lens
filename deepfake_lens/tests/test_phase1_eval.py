@@ -6,6 +6,7 @@ import ast
 import io
 import json
 import math
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from itertools import permutations, product
@@ -22,6 +23,7 @@ from deepfake_lens.evaluate import (
     _per_split_metrics,
     calibrate_dataset,
 )
+from deepfake_lens.fusion import calibrate_fusion_profile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 FIXTURES = REPO_ROOT / "fixtures" / "deepfake-lens-sample"
@@ -56,6 +58,32 @@ class SplitAwareCalibrationTest(unittest.TestCase):
         self.assertEqual(scope["policy"], "train-split-only")
         self.assertEqual(scope["records_used"], 2)
         self.assertEqual(scope["records_total"], 4)
+
+    def test_fusion_uses_only_train_rows(self) -> None:
+        payload = calibrate_fusion_profile(FIXTURES, pixel_mode="off")
+        self.assertEqual(payload["metrics"]["samples"], 2)
+        self.assertTrue(all(Path(row["path"]).parts[0] == "train" for row in payload["rows"]))
+
+    def test_holdouts_without_train_are_never_fitted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder in ("val/ai", "test/real"):
+                path = Path(tmp) / folder / "sample.txt"
+                path.parent.mkdir(parents=True)
+                path.write_text("Synthetic sample. " * 20, encoding="utf-8")
+            payload = calibrate_dataset(tmp, pixel_mode="off", include_score_mapping=True)
+            fusion = calibrate_fusion_profile(tmp, pixel_mode="off")
+        self.assertEqual(payload["metrics"]["samples"], 0)
+        self.assertEqual(payload["calibration_scope"]["policy"], "train-split-only")
+        self.assertEqual(payload["score_calibration"]["samples"], 0)
+        self.assertEqual(fusion["metrics"]["samples"], 0)
+        self.assertEqual(fusion["rows"], [])
+
+    def test_unsplit_labels_remain_available_for_fitting(self) -> None:
+        # Relative to this root the only folders are labels and sources.
+        root = FIXTURES / "train"
+        for calibrate in (calibrate_dataset, calibrate_fusion_profile):
+            with self.subTest(calibrate=calibrate.__name__):
+                self.assertEqual(calibrate(root, pixel_mode="off")["metrics"]["samples"], 2)
 
 
 class UnanalyzedExclusionTest(unittest.TestCase):

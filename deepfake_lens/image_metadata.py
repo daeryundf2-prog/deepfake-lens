@@ -35,7 +35,8 @@ def read_image_metadata(path: Path, *, metadata_bytes: int = DEFAULT_METADATA_BY
     elif data.startswith(b"\xff\xd8"):
         dimensions = _read_jpeg_dimensions(data)
     elif data.startswith(b"RIFF") and data[8:12] == b"WEBP":
-        dimensions = _read_webp_dimensions(data)
+        size = path.stat().st_size if len(data) == metadata_bytes else len(data)
+        dimensions = _read_webp_dimensions(data, file_size=size)
     elif data.startswith(b"BM") and len(data) >= 26:
         width, height = struct.unpack_from("<ii", data, 18)
         if width > 0:
@@ -141,20 +142,33 @@ def _read_jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
     return None
 
 
-def _read_webp_dimensions(data: bytes) -> tuple[int, int] | None:
-    if len(data) < 30 or not (data.startswith(b"RIFF") and data[8:12] == b"WEBP"):
+def _read_webp_dimensions(data: bytes, *, file_size: int | None = None) -> tuple[int, int] | None:
+    if not (data.startswith(b"RIFF") and data[8:12] == b"WEBP"):
         return None
+    # A simple WebP frame can extend past the metadata prefix, but not the file.
+    riff_end = min(8 + int.from_bytes(data[4:8], "little"), len(data) if file_size is None else file_size)
     offset = 12
     while offset + 8 <= len(data):
         chunk_type = data[offset : offset + 4]
         chunk_size = int.from_bytes(data[offset + 4 : offset + 8], "little")
         chunk_start = offset + 8
-        if chunk_start + chunk_size > len(data):
+        if chunk_start + chunk_size > riff_end:
             return None
-        chunk = data[chunk_start : chunk_start + chunk_size]
+        chunk = data[chunk_start : chunk_start + min(chunk_size, 10)]
         if chunk_type == b"VP8X" and len(chunk) >= 10:
             width = 1 + int.from_bytes(chunk[4:7], "little")
             height = 1 + int.from_bytes(chunk[7:10], "little")
             return width, height
+        if chunk_type == b"VP8 " and len(chunk) >= 10:
+            if chunk[0] & 1 or chunk[3:6] != b"\x9d\x01\x2a":
+                return None
+            width, height = struct.unpack_from("<HH", chunk, 6)
+            width, height = width & 0x3FFF, height & 0x3FFF
+            return (width, height) if width and height else None
+        if chunk_type == b"VP8L" and len(chunk) >= 5:
+            if chunk[0] != 0x2F or chunk[4] >> 5:
+                return None
+            bits = int.from_bytes(chunk[1:5], "little")
+            return 1 + (bits & 0x3FFF), 1 + ((bits >> 14) & 0x3FFF)
         offset = chunk_start + chunk_size + (chunk_size % 2)
     return None

@@ -313,7 +313,7 @@ def _scan_specs(
         # Archive members live in a temp dir with unstable paths — caching
         # them would both miss every scan and bloat the cache file.
         key = None
-        if display is None:
+        if display is None and cache is not None:
             key = _cache_key(
                 path,
                 root=root,
@@ -679,11 +679,15 @@ def _merge_deep_signals(
         band = RiskBand.MEDIUM
     else:
         band = RiskBand.LOW
+    verdict = result.verdict
+    if band != result.band:
+        verdict = f"심층 신호를 반영한 의심 등급은 ‘{RISK_LABELS[band]}’입니다."
     return replace(
         result,
         score=score,
         band=band,
         band_label=RISK_LABELS[band],
+        verdict=verdict,
         signals=merged,
         limitations=[*result.limitations, *limitations, "심층 신호는 측정 전(provisional) 가중치입니다."],
         ai_score=score,

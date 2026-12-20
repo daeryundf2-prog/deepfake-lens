@@ -179,6 +179,9 @@ def _cache_key(
         model_marker = str(Path(model_path).resolve()) if model_path else ""
     return "|".join(
         [
+            # A shared cache can see identical relative paths, sizes and
+            # timestamps in different roots. Keep absolute paths out of it.
+            hashlib.sha256(bytes(root.resolve())).hexdigest(),
             relative,
             str(stat.st_size),
             str(int(stat.st_mtime_ns)),

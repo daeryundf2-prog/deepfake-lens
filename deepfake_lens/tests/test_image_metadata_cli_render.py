@@ -48,6 +48,28 @@ class ImageDimensionTests(unittest.TestCase):
     def test_webp_vp8x_dimensions(self) -> None:
         self.assertEqual(image_metadata._read_webp_dimensions(_webp_vp8x(1024, 768)), (1024, 768))
 
+    def test_simple_webp_dimensions(self) -> None:
+        # Pillow-encoded 13x7 black images, usable without Pillow or libwebp.
+        lossy = bytes.fromhex(
+            "5249464624000000574542505650382018000000"
+            "3001009d012a0d00070001402625a400037000fefd366800"
+        )
+        lossless = bytes.fromhex(
+            "524946461a000000574542505650384c0e000000"
+            "2f0c800100071011fd0f4444ff03"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.webp"
+            for data, header_end, signature in ((lossy, 30, 23), (lossless, 25, 20)):
+                with self.subTest(codec=data[12:16]):
+                    path.write_bytes(data)
+                    self.assertEqual(image_metadata.read_image_metadata(path)[1], (13, 7))
+                    self.assertEqual(image_metadata.read_image_metadata(path, metadata_bytes=header_end)[1], (13, 7))
+                    self.assertIsNone(image_metadata.read_image_metadata(path, metadata_bytes=header_end - 1)[1])
+                    self.assertIsNone(image_metadata._read_webp_dimensions(data[:-1]))
+                    bad = data[:signature] + b"\x00" + data[signature + 1:]
+                    self.assertIsNone(image_metadata._read_webp_dimensions(bad))
+
     def test_webp_invalid_inputs_return_none(self) -> None:
         self.assertIsNone(image_metadata._read_webp_dimensions(b"RIFF" + b"\x00" * 40))
         oversized = b"RIFF\x00\x00\x00\x00WEBPVP8X" + struct.pack("<I", 9999) + b"\x00" * 20

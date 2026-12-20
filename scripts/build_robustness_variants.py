@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -111,8 +112,9 @@ def save_variant(name: str, image: np.ndarray, target: Path) -> None:
 
 def records_from_plan(plan_path: Path) -> list[dict[str, str]]:
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    root = plan.get("summary", {}).get("root", "")
     return [
-        {"path": str(item["path"]), "label": str(item["label"])}
+        {"path": str(item["path"]), "label": str(item["label"]), "root": root}
         for item in plan.get("items", [])
         if isinstance(item, dict) and item.get("path") and item.get("label") != "unknown"
     ]
@@ -123,7 +125,7 @@ def records_from_folder(root: Path) -> list[dict[str, str]]:
 
     _, records = discover_dataset(root)
     return [
-        {"path": record.path, "label": record.label}
+        {"path": record.path, "label": record.label, "root": str(root)}
         for record in records
         if record.label != "unknown"
     ]
@@ -157,11 +159,12 @@ def main(argv: list[str] | None = None) -> int:
     skipped = 0
     for record in records:
         source_path = Path(record["path"])
-        label = record["label"]
         if not source_path.exists():
             skipped += 1
             continue
         try:
+            root = record["root"] or source_path.parent.parent
+            relative = Path(os.path.abspath(source_path)).relative_to(os.path.abspath(root))
             image = _load_rgb(source_path)
         except Exception as exc:  # noqa: BLE001 - a corrupt file must not stop the run
             print(f"warning: could not read {source_path}: {exc}", file=sys.stderr)
@@ -169,8 +172,9 @@ def main(argv: list[str] | None = None) -> int:
             continue
         for name in transforms:
             try:
-                variant, _suffix = apply_transform(name, image)
-                target = args.out / name / source_path.parent.name / f"{source_path.stem}{'.jpg' if name in JPEG_QUALITY else '.png'}"
+                variant, suffix = apply_transform(name, image)
+                # Keep split and label folders, and distinguish e.g. a.png from a.jpg.
+                target = args.out / name / relative.with_name(relative.name + suffix)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 save_variant(name, variant, target)
                 written += 1

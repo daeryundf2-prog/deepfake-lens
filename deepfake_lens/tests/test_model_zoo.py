@@ -416,6 +416,23 @@ class MultiProfileAggregationTest(unittest.TestCase):
         self.assertTrue(any("down-weighted" in item for item in low_q.limitations))
 
     @unittest.skipUnless(importlib.util.find_spec("PIL") is not None, "Pillow not installed")
+    def test_jpeg_weight_changes_at_quality_75(self) -> None:
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.jpg"
+            fragile = Path(tmp) / "fragile-runtime.json"
+            stable = Path(tmp) / "stable-runtime.json"
+            fragile.write_text(json.dumps({
+                **_score_map_profile("fragile", {path.name: 80}), "degraded_weight": 0.25,
+            }), encoding="utf-8")
+            stable.write_text(json.dumps(_score_map_profile("stable", {path.name: 40})), encoding="utf-8")
+            for quality, expected in ((74, 48), (75, 60)):
+                with self.subTest(quality=quality):
+                    Image.new("RGB", (128, 128)).save(path, quality=quality)
+                    self.assertEqual(analyze_external_model(path, [fragile, stable]).score, expected)
+
+    @unittest.skipUnless(importlib.util.find_spec("PIL") is not None, "Pillow not installed")
     def test_low_resolution_flagged_as_unreliable(self) -> None:
         from PIL import Image
 

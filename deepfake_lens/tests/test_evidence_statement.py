@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from pathlib import Path
 
 from deepfake_lens.cli import main
@@ -201,6 +202,25 @@ class EvidenceStatementTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(stmt_out.is_file())
         self.assertIn("증  거  설  명  서", stmt_out.read_text(encoding="utf-8"))
+        expected = hashlib.sha256((folder / "dummy.txt").read_bytes()).hexdigest()
+        self.assertIn(expected, stmt_out.read_text(encoding="utf-8"))
+
+    def test_cli_statement_does_not_hash_a_namesake_in_the_working_directory(self) -> None:
+        folder = self.root / "scan_target"
+        folder.mkdir()
+        (folder / "sample.txt").write_bytes(b"original")
+        (self.root / "sample.txt").write_bytes(b"unrelated")
+        with chdir(self.root), redirect_stdout(io.StringIO()) as buf:
+            self.assertEqual(main(["evidence-statement", str(folder), "--format", "json"]), 0)
+        entry = json.loads(buf.getvalue())["entries"][0]
+        self.assertEqual(entry["sha256"], hashlib.sha256(b"original").hexdigest())
+
+        # A legacy scan export has no reliable base for relative paths.
+        export = self.root / "scan.json"
+        export.write_text(json.dumps({"items": [{"path": "sample.txt"}]}), encoding="utf-8")
+        with chdir(self.root), redirect_stdout(io.StringIO()) as buf:
+            self.assertEqual(main(["evidence-statement", str(export), "--format", "json"]), 0)
+        self.assertEqual(json.loads(buf.getvalue())["entries"][0]["sha256"], "")
 
     @unittest.skipUnless(HAVE_FASTAPI and HAVE_PYMUPDF, "fastapi and pymupdf required")
     def test_api_report_evidence_statement_format(self) -> None:

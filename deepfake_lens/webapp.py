@@ -275,7 +275,11 @@ def run_server(host: str = "127.0.0.1", port: int = 8765, *, default_folder: Pat
                     self.send_error(400, "missing artifact_id")
                     return
                 from .reviews import get_default_review_store
-                saved = get_default_review_store().save_review(art_id, raw)
+                try:
+                    saved = get_default_review_store().save_review(art_id, raw)
+                except (OSError, ValueError):
+                    self.send_error(500, "could not update review store")
+                    return
                 self._send_json({"status": "success", "artifact_id": art_id, "review": saved})
                 return
             self.send_error(404, "not found")

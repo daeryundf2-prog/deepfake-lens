@@ -86,6 +86,10 @@ def analyze_metadata_forensic(path: Path | str) -> MetadataForensicAnalysis:
     # When the manifest is verifiably present (or absent), the byte-scan
     # fallback below is not authoritative and is skipped/demoted.
     sdk_validation = validate_c2pa_manifest(file_path)
+    sdk_error = ""
+    if sdk_validation and sdk_validation.get("status") == "unavailable":
+        sdk_error = f"C2PA 매니페스트를 검증할 수 없습니다 (SDK 오류: {sdk_validation.get('error')})."
+        limitations.append(sdk_error)
     if sdk_validation is not None and sdk_validation.get("present"):
         has_c2pa = True
         signature = sdk_validation.get("signature") or {}
@@ -98,13 +102,16 @@ def analyze_metadata_forensic(path: Path | str) -> MetadataForensicAnalysis:
         ))
         state = str(sdk_validation.get("state", ""))
         failures = list(sdk_validation.get("failure_codes") or [])
-        if state.lower() == "valid":
+        # SDK integrity state can be Valid even for an untrusted signer.
+        if sdk_validation.get("status") == "valid" and not failures:
             signer = str(signature.get("common_name", "unknown"))
             signals.append(ForensicEvidenceSignal(
                 "C2PA 매니페스트 검증됨",
                 f"공식 SDK 검증 상태 {state}. 서명자: {signer}.",
                 20,
             ))
+        elif sdk_error:
+            signals.append(ForensicEvidenceSignal("C2PA 매니페스트 검증 미완료", sdk_error, 10))
         else:
             signals.append(ForensicEvidenceSignal(
                 "C2PA 매니페스트 검증 미완료",
@@ -168,13 +175,17 @@ def analyze_metadata_forensic(path: Path | str) -> MetadataForensicAnalysis:
     signals.extend(jpeg_signals)
 
     # Limitations
-    if not provenance_records:
+    if not provenance_records and not sdk_error:
         limitations.append("출처 표준 메타데이터가 발견되지 않았습니다.")
     limitations.append("로컬 포렌식 분석 결과이며, 공식 검증이 필요합니다.")
 
     score = min(100, sum(signal.weight for signal in signals))
 
-    if score >= 50:
+    if sdk_error and not signals:
+        band = "unknown"
+        band_label = "판단 어려움"
+        verdict = sdk_error
+    elif score >= 50:
         band = "high"
         band_label = "높음"
         verdict = "출처 표준 메타데이터가 강하게 감지됩니다."
@@ -185,7 +196,7 @@ def analyze_metadata_forensic(path: Path | str) -> MetadataForensicAnalysis:
     else:
         band = "low"
         band_label = "낮음"
-        verdict = "출처 표준 메타데이터가 거의 없습니다."
+        verdict = sdk_error or "출처 표준 메타데이터가 거의 없습니다."
 
     return MetadataForensicAnalysis(
         score=score,
@@ -226,11 +237,10 @@ def validate_c2pa_manifest(path: Path | str) -> dict[str, object] | None:
     - ``valid`` / ``invalid``: the SDK read a manifest and completed
       validation. Non-``"valid"`` states usually mean the signer is not in
       the trust store rather than proof of tampering.
-    - ``absent``: the SDK could not open a manifest at all (no manifest,
-      or bytes it could not parse — the SDK does not distinguish).
-    - ``unavailable``: a manifest was opened but validation itself failed —
-      never collapse this into "absent", since a corrupt-but-present
-      manifest is forensically meaningful.
+    - ``absent``: the SDK explicitly reported ManifestNotFound, or
+      NotSupported (a format such as BMP, MKV or HWP that it reads no
+      manifest from).
+    - ``unavailable``: the SDK failed while opening or validating the asset.
 
     ``present`` remains as the boolean shorthand for "a manifest was read".
     """
@@ -241,7 +251,14 @@ def validate_c2pa_manifest(path: Path | str) -> dict[str, object] | None:
     try:
         reader = c2pa.Reader(str(Path(path)))
     except Exception as exc:
-        return {"present": False, "status": "absent", "error": str(exc)}
+        sdk_errors = getattr(c2pa, "C2paError", None)
+        no_manifest = tuple(
+            kind
+            for kind in (getattr(sdk_errors, "ManifestNotFound", None), getattr(sdk_errors, "NotSupported", None))
+            if isinstance(kind, type)
+        )
+        status = "absent" if no_manifest and isinstance(exc, no_manifest) else "unavailable"
+        return {"present": False, "status": status, "error": str(exc)}
     try:
         state = str(reader.get_validation_state())
         manifest = reader.get_active_manifest() or {}
@@ -268,10 +285,11 @@ def validate_c2pa_manifest(path: Path | str) -> dict[str, object] | None:
     signature = manifest.get("signature_info") if isinstance(manifest, dict) else None
     return {
         "present": True,
-        "status": "valid" if state == "valid" else "invalid",
+        "status": "valid" if state.lower() == "valid" else "invalid",
         "state": state,
         "trusted": "signingCredential.trusted" in success_codes
-        and "signingCredential.trusted" not in failure_codes,
+        and "signingCredential.trusted" not in failure_codes
+        and "signingCredential.untrusted" not in failure_codes,
         "signature": dict(signature) if isinstance(signature, dict) else {},
         "success_codes": success_codes,
         "failure_codes": failure_codes,

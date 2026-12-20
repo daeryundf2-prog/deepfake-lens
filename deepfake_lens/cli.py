@@ -140,6 +140,19 @@ def default_text_model_path(root: Path | None = None) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
+def _scan_path_resolver(root: Path | None):
+    """A relative scan row only identifies a file when its root is known."""
+    def resolve(path_text: str) -> Path | None:
+        if "::" in path_text:
+            return None  # Extracted archive members are temporary.
+        path = Path(path_text)
+        if path.is_absolute():
+            return path
+        return root / path if root is not None else None
+
+    return resolve
+
+
 def main(argv: list[str] | None = None) -> int:
     # Windows consoles default to a legacy code page (e.g. cp949) that cannot
     # encode Korean text or em-dashes; reconfiguring to UTF-8 keeps print()
@@ -850,17 +863,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "evidence-statement":
         target = Path(args.target)
         items: list[ScanItem] = []
+        resolve_path = None
         if target.is_file() and target.suffix.lower() == ".json":
             try:
                 data = json.loads(target.read_text(encoding="utf-8"))
                 from .core import _scan_item_from_json
                 raw_items = data.get("items", [])
                 items = [_scan_item_from_json(row) for row in raw_items if isinstance(row, dict)]
+                resolve_path = _scan_path_resolver(None)
             except Exception as exc:
                 print(f"error: cannot parse scan JSON: {exc}", file=sys.stderr)
                 return 2
         elif target.is_dir():
             _, items = scan_directory(target, max_files=100)
+            resolve_path = _scan_path_resolver(target)
         elif target.is_file():
             from .core import analyze_file
             item = analyze_file(target)
@@ -880,6 +896,7 @@ def main(argv: list[str] | None = None) -> int:
             contact=args.contact,
             center=args.center,
             coverage=weights_coverage(None),
+            resolve_path=resolve_path,
         )
         if args.md_out:
             write_evidence_statement_markdown(args.md_out, statement)
@@ -1053,6 +1070,7 @@ def main(argv: list[str] | None = None) -> int:
             exhibit_no=getattr(args, "exhibit_no", "갑 제        호증"),
             thresholds=thresholds,
             coverage=scan_coverage,
+            resolve_path=_scan_path_resolver(args.folder),
         )
     if getattr(args, "evidence_statement_out", None) or getattr(args, "evidence_statement_pdf_out", None):
         stmt = build_evidence_statement(
@@ -1067,6 +1085,7 @@ def main(argv: list[str] | None = None) -> int:
             center=getattr(args, "center", "디지털포렌식 감정센터"),
             thresholds=_thresholds_json(thresholds),
             coverage=scan_coverage,
+            resolve_path=_scan_path_resolver(args.folder),
         )
         if getattr(args, "evidence_statement_out", None):
             out_p = Path(args.evidence_statement_out)
